@@ -43,6 +43,7 @@
     <button class="btn pri" id="add" title="N">+ ميعاد جديد</button>
     <button class="btn" id="undo" title="Ctrl+Z">تراجع</button>
     <button class="btn" id="redo" title="Ctrl+Shift+Z">إعادة</button>
+    <button class="btn" id="bulkBtn" title="I">دعوة جماعية</button>
     <button class="btn" id="copy">انسخ كنص</button>
     <details class="menu">
       <summary class="btn">ملفات ▾</summary>
@@ -66,7 +67,7 @@
   </section>
 
   <div class="toast" id="toast" aria-live="polite"></div>
-  <p class="keys">اختصارات: <kbd>N</kbd> ميعاد جديد · <kbd>T</kbd> النهارده · <kbd>←</kbd><kbd>→</kbd> تنقل · <kbd>1</kbd>–<kbd>8</kbd> العروض · <kbd>/</kbd> بحث · <kbd>Ctrl</kbd>+<kbd>Z</kbd> تراجع</p>
+  <p class="keys">اختصارات: <kbd>N</kbd> ميعاد جديد · <kbd>I</kbd> دعوة جماعية · <kbd>T</kbd> النهارده · <kbd>←</kbd><kbd>→</kbd> تنقل · <kbd>1</kbd>–<kbd>8</kbd> العروض · <kbd>/</kbd> بحث · <kbd>Ctrl</kbd>+<kbd>Z</kbd> تراجع</p>
 </main>
 
 <dialog id="ed" class="sheet">
@@ -122,6 +123,39 @@
       <button class="btn" type="button" id="cancel">إلغاء</button>
       <button class="btn" type="button" id="dup">نسخة</button>
       <button class="btn del" type="button" id="delete">مسح</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="bulk" class="sheet">
+  <form id="bulkForm" method="dialog" novalidate>
+    <h2>دعوة جماعية</h2>
+    <p class="hint" style="margin:-6px 0 12px">اكتب المدعوين مرة واحدة، وعلّم على المواعيد اللي عايزهم فيها، وابعت للكل في خطوة واحدة.</p>
+    <span class="lbl">المدعوين</span>
+    <div class="chipsbox" id="bAttBox">
+      <input id="bAtt" list="contacts" placeholder="اكتب إيميل ودوس Enter، أو الصق أكتر من واحد" autocomplete="off">
+    </div>
+    <div class="bhead">
+      <span class="lbl">المواعيد <span id="bCount"></span></span>
+      <div class="tools tight">
+        <button type="button" class="btn sm" id="bAll">الكل</button>
+        <button type="button" class="btn sm" id="bNone">ولا حاجة</button>
+        <select id="bType" aria-label="علّم حسب النوع" class="sm"><option value="">علّم حسب النوع…</option></select>
+        <label class="chk sm"><input type="checkbox" id="bMonth">الشهر كله</label>
+      </div>
+    </div>
+    <div class="blist" id="bList"></div>
+    <span class="lbl" style="margin-top:12px">طريقة الإرسال</span>
+    <div class="bways">
+      <label class="bway"><input type="radio" name="bWay" value="google" checked><span><b>من تقويم جوجل</b><small>يضيفهم لكل ميعاد، وجوجل يبعت دعوة لكل واحد فيها موافق / معتذر. محتاج تكون واصل جوجل.</small></span></label>
+      <label class="bway"><input type="radio" name="bWay" value="ics"><span><b>ملف دعوة واحد .ics</b><small>ملف واحد فيه كل المواعيد. ابعته كمرفق، ولما يفتحه تتضاف كلها لتقويمه.</small></span></label>
+      <label class="bway"><input type="radio" name="bWay" value="mail"><span><b>إيميل واحد</b><small>رسالة فيها كل المواعيد، وجنب كل ميعاد لينك يضيفه لتقويم جوجل.</small></span></label>
+      <label class="bway"><input type="radio" name="bWay" value="add"><span><b>ضيفهم بس</b><small>يتضافوا للمواعيد هنا من غير ما حاجة تتبعت دلوقتي.</small></span></label>
+    </div>
+    <div class="err" id="bErr"></div>
+    <div class="tools" style="margin-bottom:0">
+      <button class="btn pri" type="submit" id="bGo">ابعت</button>
+      <button class="btn" type="button" id="bCancel">إلغاء</button>
     </div>
   </form>
 </dialog>

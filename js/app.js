@@ -460,6 +460,120 @@ $("gPull").onclick = async () => {
   } catch (err) { toast(gErr(err), 6000); }
 };
 
+/* ---------------- bulk invite: many people × many events in one go ---------------- */
+const bd = $("bulk");
+let bAtt = [], bSel = new Set();
+$("bType").innerHTML += Object.entries(TYPES).map(([k, n]) => `<option value="${k}">${n} بس</option>`).join("");
+const sortDT = (a, b) => a.date.localeCompare(b.date) || (a.start ?? 99) - (b.start ?? 99);
+function bulkPool() {
+  if ($("bMonth").checked) return store.events.filter(e => e.date.slice(0, 7) === ui.focus.slice(0, 7) && matches(e)).sort(sortDT);
+  const days = new Set(ui.view === "day" ? [ui.focus] : visibleDays());
+  return store.events.filter(e => days.has(e.date) && matches(e)).sort(sortDT);
+}
+function renderBulk() {
+  $("bAttBox").querySelectorAll(".att").forEach(n => n.remove());
+  $("bAtt").insertAdjacentHTML("beforebegin", bAtt.map((a, i) => `<span class="att"><span>${esc(a.name ? `${a.name} ‹${a.email}›` : a.email)}</span><button type="button" class="x" data-brm="${i}" aria-label="شيل">×</button></span>`).join(""));
+  const pool = bulkPool();
+  bSel = new Set([...bSel].filter(id => pool.some(e => e.id === id)));
+  let html = "", last = "";
+  pool.forEach(e => {
+    if (e.date !== last) { html += `<h4>${dayName(e.date)} ${dateLabel(e.date)}</h4>`; last = e.date; }
+    const has = bAtt.length && bAtt.every(a => e.attendees.some(x => x.email === a.email));
+    html += `<label class="brow"><input type="checkbox" data-bid="${e.id}"${bSel.has(e.id) ? " checked" : ""}><span><span class="dot-k ${e.type}"></span>${esc(e.title)}${has ? ` <span class="already">· مدعوين بالفعل</span>` : ""}</span><small>${e.start == null ? "مش محدد" : fmt(e.start) + " – " + fmtP(e.end)}</small></label>`;
+  });
+  $("bList").innerHTML = html || `<p class="empty" style="padding:16px">مفيش مواعيد في الفترة دي${ui.q || ui.room || ui.types.size < 4 ? " (فيه فلتر شغال)" : ""}.</p>`;
+  const n = bSel.size, p = bAtt.length;
+  $("bCount").textContent = `· ${ar(n)} من ${ar(pool.length)}`;
+  const way = bd.querySelector("[name=bWay]:checked").value;
+  $("bGo").textContent = { google: `ابعت ${ar(n * p)} دعوة من جوجل`, ics: "نزّل ملف الدعوة", mail: "افتح الإيميل", add: "ضيفهم" }[way];
+  $("bGo").disabled = !n || !p;
+}
+function bAdd(text) {
+  const ppl = parsePeople(text);
+  ppl.forEach(p => { if (!bAtt.some(a => a.email === p.email)) bAtt.push({ email: p.email, name: p.name || S().contacts.find(c => c.email === p.email)?.name || "" }); });
+  if (ppl.length) { $("bAtt").value = ""; $("bErr").textContent = ""; renderBulk(); }
+  return ppl.length;
+}
+function openBulk() {
+  bAtt = []; $("bMonth").checked = ui.view === "month"; $("bType").value = "";
+  bSel = new Set(bulkPool().map(e => e.id));
+  $("bErr").textContent = ""; $("bAtt").value = "";
+  renderBulk(); bd.showModal(); setTimeout(() => $("bAtt").focus(), 30);
+}
+$("bulkBtn").onclick = openBulk;
+$("bCancel").onclick = () => bd.close();
+$("bAtt").addEventListener("keydown", k => {
+  if ((k.key === "Enter" || k.key === "," || k.key === "،") && $("bAtt").value.trim()) { k.preventDefault(); if (!bAdd($("bAtt").value)) $("bErr").textContent = "الإيميل ده مش مظبوط"; }
+  else if (k.key === "Backspace" && !$("bAtt").value && bAtt.length) { bAtt.pop(); renderBulk(); }
+});
+$("bAtt").addEventListener("input", () => { const v = $("bAtt").value; if (/[,;\n،]/.test(v) || (v.includes(">") && parsePeople(v).length)) bAdd(v); });
+$("bAtt").addEventListener("blur", () => { if ($("bAtt").value.trim()) bAdd($("bAtt").value); });
+$("bAttBox").addEventListener("click", e => { const x = e.target.closest("[data-brm]"); if (x) { bAtt.splice(+x.dataset.brm, 1); renderBulk(); } else if (e.target === $("bAttBox")) $("bAtt").focus(); });
+$("bList").addEventListener("change", e => { const c = e.target.closest("[data-bid]"); if (!c) return; c.checked ? bSel.add(c.dataset.bid) : bSel.delete(c.dataset.bid); renderBulk(); });
+$("bAll").onclick = () => { bSel = new Set(bulkPool().map(e => e.id)); renderBulk(); };
+$("bNone").onclick = () => { bSel.clear(); renderBulk(); };
+$("bType").onchange = () => { const t = $("bType").value; if (t) bSel = new Set(bulkPool().filter(e => e.type === t).map(e => e.id)); $("bType").value = ""; renderBulk(); };
+$("bMonth").onchange = () => { bSel = new Set(bulkPool().map(e => e.id)); renderBulk(); };
+bd.querySelectorAll("[name=bWay]").forEach(r => r.onchange = renderBulk);
+
+$("bulkForm").addEventListener("submit", async x => {
+  x.preventDefault();
+  if ($("bAtt").value.trim()) bAdd($("bAtt").value);
+  const way = bd.querySelector("[name=bWay]:checked").value;
+  const list = store.events.filter(e => bSel.has(e.id)).sort(sortDT);
+  if (!bAtt.length) return ($("bErr").textContent = "اكتب إيميل مدعو واحد على الأقل");
+  if (!list.length) return ($("bErr").textContent = "علّم على ميعاد واحد على الأقل");
+
+  // 1. add the people to every chosen event (one undo step)
+  store.snap();
+  list.forEach(e => {
+    const add = bAtt.filter(a => !e.attendees.some(x => x.email === a.email)).map(a => ({ ...a, status: "needsAction" }));
+    if (add.length) store.update(e.id, { attendees: [...e.attendees, ...add] }, { record: false });
+  });
+  store.remember(bAtt);
+  const fresh = list.map(e => store.get(e.id));
+  const who = bAtt.length === 1 ? personLabel(bAtt[0]) : `${ar(bAtt.length)} أشخاص`;
+
+  // 2. send
+  if (way === "add") { bd.close(); return toast(`اتضاف ${who} لـ ${ar(list.length)} ميعاد · تقدر تدوس تراجع`, 5000); }
+
+  if (way === "ics") {
+    const org = S().organizer;
+    download(`invites-${fresh[0].date}.ics`, buildICS(fresh, { tz: S().tz, organizer: org, method: org ? "REQUEST" : "PUBLISH", name: "دعوات" }), "text/calendar;charset=utf-8");
+    bd.close();
+    return toast(`نزل ملف فيه ${ar(list.length)} ميعاد. ابعته لـ ${who} كمرفق` + (org ? "" : " (لو حطيت إيميلك في الإعدادات هيبقى فيه موافق / معتذر)"), 7000);
+  }
+
+  if (way === "mail") {
+    const lines = fresh.map(e => `• ${dayName(e.date)} ${dateLabel(e.date)} · ${e.start == null ? "الوقت لسه مش محدد" : fmtP(e.start) + " – " + fmtP(e.end)} · ${e.title}${e.room ? " · " + e.room : ""}`);
+    const links = fresh.map(e => `${e.title} (${dayName(e.date)}): ${googleUrl({ ...e, attendees: [] }, S())}`);
+    const body = ["أهلاً،", "", "معزوم على المواعيد دي:", ...lines, "", "تضيف أي ميعاد لتقويمك من اللينك اللي جنبه:", ...links].join("\n");
+    const to = bAtt.map(a => a.email).join(","), subject = encodeURIComponent(`دعوة: ${ar(list.length)} مواعيد`);
+    let url = `mailto:${to}?subject=${subject}&body=${encodeURIComponent(body)}`;
+    if (url.length > 1900) { // mail apps cut long links: put the full text on the clipboard instead
+      try { await navigator.clipboard.writeText(body); } catch { /* ignore */ }
+      url = `mailto:${to}?subject=${subject}&body=${encodeURIComponent(["أهلاً،", "", "معزوم على المواعيد دي:", ...lines, "", "(اللينكات اتنسخت، الصقها هنا)"].join("\n"))}`;
+      if (url.length > 1900) url = `mailto:${to}?subject=${subject}`;
+      toast("الرسالة طويلة، فنسختها كلها. الصقها في الإيميل (Ctrl+V)", 8000);
+    }
+    bd.close(); location.href = url; return;
+  }
+
+  // google: add to each event and let Google e-mail the invitations
+  try { if (!gcal.isConnected()) await gcal.connect(S()); }
+  catch (err) { $("bErr").textContent = gErr(err) + " · الأشخاص اتضافوا للمواعيد هنا، تقدر تبعت تاني بعد ما توصّل."; return renderBulk(); }
+  $("bGo").disabled = true;
+  $("bErr").innerHTML = `<span style="color:var(--mute)">بنبعت…</span><div class="prog"><i style="width:0"></i></div>`;
+  let ok = 0; const failed = [];
+  for (const e of fresh) {
+    try { await pushOne(store.get(e.id), { notify: true }); ok++; } catch (err) { failed.push(`${e.title}: ${err.message}`); }
+    const bar = $("bErr").querySelector(".prog i"); if (bar) bar.style.width = ((ok + failed.length) / fresh.length * 100) + "%";
+  }
+  if (failed.length) { $("bErr").textContent = `اتبعت ${ar(ok)} وفشل ${ar(failed.length)}: ${failed.slice(0, 3).join(" · ")}`; $("bGo").disabled = false; return; }
+  bd.close();
+  toast(`اتبعتت الدعوات لـ ${who} في ${ar(ok)} ميعاد من تقويم جوجل`, 6000);
+});
+
 /* ---------------- settings ---------------- */
 const sd = $("settings");
 $("sDays").innerHTML = [6, 0, 1, 2, 3, 4, 5].map(d => `<label><input type="checkbox" value="${d}">${DAY_NAMES[d]}</label>`).join("");
@@ -548,13 +662,14 @@ $("theme").onclick = () => { const order = ["auto", "dark", "light"]; store.save
 
 /* ---------------- keyboard ---------------- */
 addEventListener("keydown", k => {
-  if (ed.open || sd.open) return;
+  if (ed.open || sd.open || bd.open) return;
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
   if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === "z") { if (typing) return; k.preventDefault(); k.shiftKey ? $("redo").click() : $("undo").click(); return; }
   if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === "y") { if (typing) return; k.preventDefault(); $("redo").click(); return; }
   if (typing || k.ctrlKey || k.metaKey || k.altKey) return;
   if (k.key === "n" || k.key === "N" || k.key === "ى") { k.preventDefault(); $("add").click(); }
   else if (k.key === "t" || k.key === "T" || k.key === "ف") $("today").click();
+  else if (k.key === "i" || k.key === "I" || k.key === "ه") { k.preventDefault(); openBulk(); }
   else if (k.key === "ArrowLeft") shift(1);
   else if (k.key === "ArrowRight") shift(-1);
   else if (k.key === "/") { k.preventDefault(); $("q").focus(); }

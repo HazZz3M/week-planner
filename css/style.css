@@ -210,6 +210,26 @@ kbd{font:inherit;font-size:11px;border:1px solid var(--rule);border-bottom-width
 .days label{display:flex;align-items:center;gap:4px;font-size:14px;color:var(--ink);border:1px solid var(--rule);border-radius:8px;padding:4px 10px}
 .days input{width:18px;min-height:18px}
 
+/* bulk invite */
+.btn.sm,select.sm{min-height:36px;font-size:13px;padding:0 10px;width:auto}
+.chk.sm{font-size:13px}
+.bhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin-top:12px}
+.blist{max-height:min(320px,40dvh);overflow:auto;border:1px solid var(--rule);border-radius:10px;padding:4px 8px;margin-top:4px}
+.blist h4{font-size:12px;color:var(--mute);font-weight:500;margin:8px 0 2px}
+.brow{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 4px;border-radius:7px;cursor:pointer;font-size:14px}
+.brow:hover{background:var(--soft)}
+.brow input{width:18px;min-height:18px;margin:0}
+.brow small{color:var(--mute);font-size:12px;white-space:nowrap}
+.brow .already{font-size:11px;color:var(--ok)}
+.bways{display:grid;gap:6px;margin-top:4px}
+.bway{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start;border:1px solid var(--rule);border-radius:10px;padding:8px 10px;cursor:pointer}
+.bway:has(input:checked){border-color:var(--ink);background:var(--soft)}
+.bway input{width:18px;min-height:18px;margin:3px 0 0}
+.bway b{display:block;font-size:14px;font-weight:500}
+.bway small{display:block;color:var(--mute);font-size:12px;line-height:1.45}
+.prog{height:6px;border-radius:999px;background:var(--rule);overflow:hidden;margin-top:8px}
+.prog i{display:block;height:100%;background:var(--ink);transition:width .2s}
+
 /* dialogs */
 dialog.sheet{border:0;border-radius:16px;padding:18px;background:var(--panel);color:var(--ink);width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.3)}
 dialog.sheet::backdrop{background:rgba(20,18,16,.45)}
