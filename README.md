@@ -69,7 +69,16 @@ Settings ← Pages ← Source: **Deploy from a branch** ← Branch: `main` و `/
 
 ---
 
-## إعداد Google Client ID (مرة واحدة، حوالي ٥ دقايق)
+## Google Client ID
+
+الأداة جاهزة بـ Client ID من مشروع `athar-sheet-sync` (اسمه **Week Planner**)، والعناوين المسموحة فيه:
+`https://hazzz3m.github.io` و `http://localhost:8000`.
+المشروع في وضع **Testing**، يعني أي حد هيستخدم الربط مع جوجل لازم يتضاف في
+Google Cloud Console ← Google Auth Platform ← Audience ← Test users.
+
+لو حبيت تستخدم Client ID تاني، غيّره من ⚙ الإعدادات، أو اتبع الخطوات اللي تحت.
+
+### إعداد Client ID جديد (مرة واحدة، حوالي ٥ دقايق)
 
 1. ادخل على [Google Cloud Console](https://console.cloud.google.com/) واعمل مشروع جديد.
 2. **APIs & Services ← Library**: دوّر على **Google Calendar API** ودوس **Enable**.

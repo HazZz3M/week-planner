@@ -12,7 +12,8 @@ export const DEFAULT_SETTINGS = {
   snapMinutes: 30,
   tz: localTz(),
   organizer: "",
-  clientId: "",
+  // Public OAuth Web client (project athar-sheet-sync). Not a secret; origins are locked in Google Cloud.
+  clientId: "591310523775-bqs3n1l1m7m5cijinvsurosru4gfs04q.apps.googleusercontent.com",
   calendarId: "primary",
   sendUpdates: "all",
   contacts: [],                 // [{email,name}] remembered from past invites
@@ -64,6 +65,7 @@ export const store = {
     const ev = read(KEY);
     this.events = (Array.isArray(ev) ? ev : SEED).map(normalize);
     this.settings = { ...DEFAULT_SETTINGS, ...(read(SKEY) || {}) };
+    if (!this.settings.clientId) this.settings.clientId = DEFAULT_SETTINGS.clientId;
   },
   save() { write(KEY, this.events); this.emit(); },
   saveSettings(patch) { Object.assign(this.settings, patch); write(SKEY, this.settings); this.emit(); },
