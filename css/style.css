@@ -344,10 +344,19 @@ select.sm,.sm{min-height:32px;font-size:13px;padding:0 10px;width:auto;border-ra
 .row-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .tgl{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
 .tgl input{width:18px;min-height:18px;accent-color:var(--accent)}
-.typepick{display:flex;flex-wrap:wrap;gap:6px}
+.typepick{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.newtype{display:flex;gap:6px;align-items:center;flex:1 1 240px}
+.newtype input{flex:1;border-radius:999px}
 .days{display:flex;flex-wrap:wrap;gap:6px}
 .days label{display:flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 12px;font-size:13px;cursor:pointer}
+.days label:has(input:checked){border-color:var(--accent);background:var(--accentS)}
+.rep{display:grid;gap:10px}
 .days input{width:16px;min-height:16px;accent-color:var(--accent)}
+.tlist{display:grid;gap:6px}
+.trow{display:grid;grid-template-columns:auto 1fr auto auto;gap:8px;align-items:center}
+.trow .sw{width:30px;height:30px;border-radius:999px;border:3px solid var(--surface);box-shadow:0 0 0 1.5px var(--line);background:var(--c);cursor:pointer}
+.trow input{min-height:38px}
+.trow .n{font-size:12px;color:var(--mute);white-space:nowrap}
 .who{display:flex;gap:10px;align-items:center}
 .who small{display:block;color:var(--mute);direction:ltr;text-align:right}
 .gline{display:flex;gap:8px;align-items:center;font-size:14px}

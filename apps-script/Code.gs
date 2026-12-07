@@ -26,15 +26,16 @@ function book() {
 }
 
 const TABS = {
-  Events:   ['id', 'title', 'details', 'room', 'count', 'date', 'start', 'end', 'type', 'owner', 'attendees', 'who', 'gcalId', 'gcalOwner', 'createdAt', 'updatedAt', 'updatedBy', 'deleted', 'serverAt'],
+  Events:   ['id', 'title', 'details', 'room', 'count', 'date', 'start', 'end', 'type', 'owner', 'attendees', 'who', 'gcalId', 'gcalOwner', 'createdAt', 'updatedAt', 'updatedBy', 'deleted', 'serverAt', 'series'],
   Members:  ['email', 'name', 'role', 'color', 'createdAt', 'lastSeen', 'updatedAt', 'serverAt'],
   Contacts: ['email', 'name', 'invitedCount', 'lastInvitedAt', 'addedBy', 'updatedAt', 'serverAt'],
   Groups:   ['id', 'name', 'emails', 'owner', 'updatedAt', 'deleted', 'serverAt'],
+  Types:    ['key', 'name', 'color', 'order', 'updatedAt', 'deleted', 'serverAt'],
   Log:      ['at', 'email', 'action', 'ref', 'detail'],
 };
-const KEYS = { Events: 'id', Members: 'email', Contacts: 'email', Groups: 'id' };
+const KEYS = { Events: 'id', Members: 'email', Contacts: 'email', Groups: 'id', Types: 'key' };
 const JSON_COLS = { attendees: 1, emails: 1 };
-const NUM_COLS = { invitedCount: 1, createdAt: 1, updatedAt: 1, lastInvitedAt: 1, lastSeen: 1, serverAt: 1 };
+const NUM_COLS = { order: 1, invitedCount: 1, createdAt: 1, updatedAt: 1, lastInvitedAt: 1, lastSeen: 1, serverAt: 1 };
 const BOOL_COLS = { deleted: 1 };
 
 /* ------------------------------------------------------------------ setup */
@@ -106,11 +107,12 @@ function allowed(email) {
   return list.split(',').map(s => s.trim().toLowerCase()).filter(Boolean).indexOf(dom) >= 0;
 }
 
+const SCHEMA = '2'; // bump when TABS change so the header rows get rewritten
 function ensureSetup() {
   const p = PropertiesService.getScriptProperties();
-  if (p.getProperty('SETUP_V') === '1') return;
+  if (p.getProperty('SETUP_V') === SCHEMA) return;
   setup();
-  p.setProperty('SETUP_V', '1');
+  p.setProperty('SETUP_V', SCHEMA);
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -133,7 +135,7 @@ function hello(email, req) {
 /** Everything that changed on the server after `since` (server clock). */
 function pull(email, since) {
   const res = { ok: true, serverTime: Date.now() };
-  ['Events', 'Members', 'Contacts', 'Groups'].forEach(t => {
+  ['Events', 'Members', 'Contacts', 'Groups', 'Types'].forEach(t => {
     res[t.toLowerCase()] = readTab(t).rows.filter(r => !since || (+r.serverAt || 0) > since).map(r => clean(t, r));
   });
   return res;
@@ -146,7 +148,7 @@ function pull(email, since) {
 function push(email, req) {
   const now = Date.now();
   const res = { ok: true, serverTime: now, accepted: {}, newer: {} };
-  [['Events', req.events], ['Contacts', req.contacts], ['Groups', req.groups], ['Members', req.members]].forEach(([tab, list]) => {
+  [['Events', req.events], ['Contacts', req.contacts], ['Groups', req.groups], ['Members', req.members], ['Types', req.types]].forEach(([tab, list]) => {
     if (!Array.isArray(list) || !list.length) return;
     const key = KEYS[tab];
     const cur = readTab(tab);
@@ -248,6 +250,7 @@ const DAYS_AR = ['الأحد', 'الاتنين', 'التلات', 'الأربعا
 const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const TYPE_AR = { mentoring: 'منتورينج', training: 'تدريب', planning: 'تخطيط', meeting: 'اجتماع' };
 const TYPE_COLOR = { mentoring: '#6e56cf', training: '#0284c7', planning: '#64748b', meeting: '#d97706' };
+function loadTypes() { try { readTab('Types').rows.forEach(t => { TYPE_AR[t.key] = t.name; TYPE_COLOR[t.key] = t.color; }); } catch (_) {} }
 const REPLY = { accepted: 'هحضر', tentative: 'يمكن', declined: 'مش هقدر' };
 
 /** Run once from the editor so Google asks for the "send e-mail as you" permission. */
@@ -294,6 +297,7 @@ function invite(email, req) {
   const events = readTab('Events').rows.filter(r => ids.indexOf(r.id) >= 0 && !r.deleted)
     .sort((a, b) => (a.date + (a.start || '99')).localeCompare(b.date + (b.start || '99')));
   if (!events.length) return { ok: false, error: 'events_not_saved_yet' };
+  loadTypes();
   const left = MailApp.getRemainingDailyQuota();
   if (left < people.length) return { ok: false, error: 'mail_quota', left: left };
   const me = readTab('Members').rows.find(r => r.email === email);

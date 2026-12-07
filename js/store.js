@@ -1,6 +1,6 @@
 // All app data lives here: a local cache (so the page opens instantly and works offline)
 // plus an outbox of changes waiting to reach the shared Google Sheet.
-import { uid, localTz, roomKey } from "./util.js?v=202612071156";
+import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes } from "./util.js?v=202612071207";
 
 const K = { code: "wp2/code", cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
 const OLD = { events: "week-planner/events/v1", settings: "week-planner/settings/v1" };
@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS = {
   organizer: "", calendarId: "primary", sendUpdates: "all",
   theme: "auto", view: "week", scope: "mine",
 };
-export const TYPE_KEYS = ["mentoring", "training", "planning", "meeting"];
+export { TYPE_KEYS };
 
 // The first week the planner shipped with. Matching rows get fixed ids so
 // several devices uploading the same starter week don't create duplicates.
@@ -44,7 +44,8 @@ export function normalizeEvent(e) {
     date: e.date,
     start,
     end: start == null ? null : (e.end === "" || e.end == null ? start + 1 : +e.end),
-    type: TYPE_KEYS.includes(e.type) ? e.type : "meeting",
+    type: String(e.type || "") || TYPE_KEYS[0] || "meeting",
+    series: e.series || "",
     owner: lower(e.owner),
     attendees: (Array.isArray(e.attendees) ? e.attendees : []).map(a => ({ email: lower(a.email), name: a.name || "", status: a.status || "needsAction" })).filter(a => a.email),
     gcalId: e.gcalId || "", gcalOwner: lower(e.gcalOwner),
@@ -56,9 +57,9 @@ export function normalizeEvent(e) {
 export const store = {
   me: null,
   settings: { ...DEFAULT_SETTINGS },
-  events: [], members: [], contacts: [], groups: [],
+  events: [], members: [], contacts: [], groups: [], types: [],
   watermark: 0,
-  outbox: { events: {}, contacts: {}, groups: {}, members: {} },
+  outbox: { events: {}, contacts: {}, groups: {}, members: {}, types: {} },
   past: [], future: [],
   subs: new Set(),
   migratedCount: 0,
@@ -71,13 +72,14 @@ export const store = {
     this.settings = { ...DEFAULT_SETTINGS, ...(read(K.settings) || {}) };
     const c = read(K.cache) || {};
     this.events = (c.events || []).map(normalizeEvent);
-    this.members = c.members || []; this.contacts = c.contacts || []; this.groups = c.groups || [];
+    this.members = c.members || []; this.contacts = c.contacts || []; this.groups = c.groups || []; this.types = c.types || [];
+    this.applyTypes();
     this.watermark = c.watermark || 0;
-    this.outbox = { events: {}, contacts: {}, groups: {}, members: {}, ...(read(K.outbox) || {}) };
+    this.outbox = { events: {}, contacts: {}, groups: {}, members: {}, types: {}, ...(read(K.outbox) || {}) };
     this.migrateV1();
   },
   persist() {
-    write(K.cache, { events: this.events, members: this.members, contacts: this.contacts, groups: this.groups, watermark: this.watermark });
+    write(K.cache, { events: this.events, members: this.members, contacts: this.contacts, groups: this.groups, types: this.types, watermark: this.watermark });
     write(K.outbox, this.outbox);
   },
   on(fn) { this.subs.add(fn); return () => this.subs.delete(fn); },
@@ -198,6 +200,21 @@ export const store = {
     this.outbox.groups[grp.id] = 1; this.persist(); this.emit("people"); return grp;
   },
   deleteGroup(id) { const g = this.groups.find(x => x.id === id); if (!g) return; g.deleted = true; g.updatedAt = this.now(); this.outbox.groups[id] = 1; this.persist(); this.emit("people"); },
+  /** Types: the Sheet's list wins; until someone edits it everyone gets the starting four. */
+  typeList() { const live = this.types.filter(t => !t.deleted); return live.length ? live.slice().sort((a, b) => (+a.order || 0) - (+b.order || 0)) : DEFAULT_TYPES.map(t => ({ ...t })); },
+  applyTypes() { setTypes(this.typeList(), [...DEFAULT_TYPES, ...this.types]); },
+  saveTypes(list) {
+    const now = this.now(), keep = new Set(list.map(t => t.key));
+    const base = this.types.length ? this.types : DEFAULT_TYPES.map(t => ({ ...t, updatedAt: 0, deleted: false }));
+    const next = base.map(t => keep.has(t.key) ? t : (t.deleted ? t : { ...t, deleted: true, updatedAt: now }));
+    list.forEach((t, i) => {
+      const j = next.findIndex(x => x.key === t.key), row = { key: t.key, name: t.name.trim(), color: t.color, order: i + 1, deleted: false };
+      if (j < 0) next.push({ ...row, updatedAt: now });
+      else if (["name", "color", "order", "deleted"].some(k => String(next[j][k]) !== String(row[k]))) next[j] = { ...next[j], ...row, updatedAt: now };
+    });
+    next.forEach(t => { const old = this.types.find(x => x.key === t.key); if (!old || old.updatedAt !== t.updatedAt) this.outbox.types[t.key] = 1; });
+    this.types = next; this.applyTypes(); this.persist(); this.emit("types");
+  },
   renameMe(name) {
     if (!this.me) return;
     this.me.name = name; write(K.me, this.me);
@@ -215,6 +232,7 @@ export const store = {
       contacts: pick(this.contacts, "email", this.outbox.contacts),
       groups: pick(this.groups, "id", this.outbox.groups),
       members: pick(this.members, "email", this.outbox.members),
+      types: pick(this.types, "key", this.outbox.types),
     };
   },
   /** Clear only what was sent and hasn't changed again since. */
@@ -227,12 +245,12 @@ export const store = {
         if (!cur || (cur.updatedAt || 0) <= (x.updatedAt || 0)) delete this.outbox[kind][x[key]];
       });
     };
-    clear("events", "id"); clear("contacts", "email"); clear("groups", "id"); clear("members", "email");
+    clear("events", "id"); clear("contacts", "email"); clear("groups", "id"); clear("members", "email"); clear("types", "key");
     this.persist();
   },
   /** Take rows from the Sheet unless we hold a newer unsent copy. */
   merge(kind, rows, { force = false } = {}) {
-    const key = kind === "contacts" || kind === "members" ? "email" : "id";
+    const key = kind === "contacts" || kind === "members" ? "email" : kind === "types" ? "key" : "id";
     let changed = 0;
     rows.forEach(r => {
       const row = kind === "events" ? normalizeEvent(r) : { ...r };
@@ -243,6 +261,7 @@ export const store = {
       if (JSON.stringify(this[kind][i]) !== JSON.stringify(row)) { this[kind][i] = row; changed++; }
       if (force || (this[kind][i].updatedAt || 0) <= (row.updatedAt || 0)) delete this.outbox[kind][row[key]];
     });
+    if (kind === "types" && changed) this.applyTypes();
     return changed;
   },
 };

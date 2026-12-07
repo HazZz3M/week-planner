@@ -1,5 +1,5 @@
 // iCalendar (RFC 5545) export/import + one-click links for Google Calendar and Outlook.
-import { zonedToUtc, utcToZoned, addDays, pad, TYPES } from "./util.js?v=202612071156";
+import { zonedToUtc, utcToZoned, addDays, pad, TYPES, typeName } from "./util.js?v=202612071207";
 
 const PRODID = "-//week-planner//AR";
 const icsEsc = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
@@ -22,7 +22,7 @@ function fold(line) {
 }
 
 export function describe(e) {
-  return [e.details, TYPES[e.type] && "النوع: " + TYPES[e.type], e.count != null && "العدد: " + e.count].filter(Boolean).join("\n");
+  return [e.details, TYPES[e.type] && "النوع: " + typeName(e.type), e.count != null && "العدد: " + e.count].filter(Boolean).join("\n");
 }
 
 function vevent(e, { tz, organizer, method }) {

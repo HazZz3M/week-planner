@@ -1,20 +1,20 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
-  isoRange, dow, fromISO, utcToZoned, validTz, TYPES, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js?v=202612071156";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071156";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071156";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071156";
-import * as gcal from "./gcal.js?v=202612071156";
-import * as api from "./api.js?v=202612071156";
-import { createPicker } from "./picker.js?v=202612071156";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071156";
+  isoRange, dow, fromISO, utcToZoned, validTz, uid, TYPES, TYPE_PALETTE, typeName, typeColor, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
+} from "./util.js?v=202612071207";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071207";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071207";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071207";
+import * as gcal from "./gcal.js?v=202612071207";
+import * as api from "./api.js?v=202612071207";
+import { createPicker } from "./picker.js?v=202612071207";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071207";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
 const board = $("board"), main = $("main");
 const RENDER = { week, day, month, agenda, insights };
-const ui = { view: "week", focus: todayISO(), q: "", types: new Set(TYPE_KEYS), people: new Set(), sel: null, sub: "rooms", miniMonth: null };
+const ui = { view: "week", focus: todayISO(), q: "", hiddenTypes: new Set(), people: new Set(), sel: null, sub: "rooms", miniMonth: null };
 const isMobile = () => matchMedia("(max-width:900px)").matches;
 
 /* ====================================================================== snackbar */
@@ -112,7 +112,7 @@ function scoped() {
   return all.filter(e => f === "owned" ? ownedByMe(e) : f === "invited" ? invitedMe(e) : ownedByMe(e) || invitedMe(e));
 }
 function matches(e) {
-  if (!ui.types.has(e.type)) return false;
+  if (ui.hiddenTypes.has(e.type)) return false;
   if (ui.people.size && !(ui.people.has(e.owner) || e.attendees.some(a => ui.people.has(a.email)))) return false;
   if (!ui.q) return true;
   const q = ui.q.toLowerCase();
@@ -153,7 +153,8 @@ function render() {
   $("mini").innerHTML = mini(ctx, ui.miniMonth);
   $("upNext").innerHTML = upNext({ ...ctx, events: ctx.base });
   const counts = {}; ctx.base.filter(e => wd.includes(e.date)).forEach(e => counts[e.type] = (counts[e.type] || 0) + 1);
-  $("typeFilter").innerHTML = TYPE_KEYS.map(k => `<button type="button" class="tf" data-type="${k}" aria-pressed="${ui.types.has(k)}" style="--c:${TYPE_COLOR[k]}"><i>${ui.types.has(k) ? "✓" : ""}</i>${TYPES[k]}<span class="n">${counts[k] ? ar(counts[k]) : ""}</span></button>`).join("");
+  const keys = [...TYPE_KEYS, ...Object.keys(counts).filter(k => !TYPE_KEYS.includes(k))];
+  $("typeFilter").innerHTML = keys.map(k => `<button type="button" class="tf" data-type="${esc(k)}" aria-pressed="${!ui.hiddenTypes.has(k)}" style="--c:${typeColor(k)}"><i>${ui.hiddenTypes.has(k) ? "" : "✓"}</i>${esc(typeName(k))}<span class="n">${counts[k] ? ar(counts[k]) : ""}</span></button>`).join("") + `<button type="button" class="link" id="editTypes" style="justify-self:start">عدّل الأنواع</button>`;
   renderPeopleFilter(ctx);
   const cl = ctx.clashes.list.filter(c => wd.includes(c.date));
   $("alertBlk").innerHTML = cl.length ? `<div class="alert"><b>${ar(cl.length)} ${cl.length === 1 ? "تعارض" : "تعارضات"} الأسبوع ده</b><span>${esc(cl[0].x.title)} و${esc(cl[0].y.title)}، ${dayName(cl[0].date)}</span><button class="link" id="seeClash">شوفهم</button></div>` : "";
@@ -219,7 +220,8 @@ $("side").addEventListener("click", e => {
   if (nav) { const d = fromISO(ui.miniMonth); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + +nav.dataset.miniNav); ui.miniMonth = d.toISOString().slice(0, 10); render(); return; }
   const m = t.closest("[data-mini]"); if (m) { ui.focus = m.dataset.mini; if (ui.view === "month" || ui.view === "insights" || ui.view === "agenda") ui.view = "week"; closeSide(); render(); return; }
   const ty = t.closest("[data-type]");
-  if (ty) { const k = ty.dataset.type; ui.types.has(k) ? ui.types.delete(k) : ui.types.add(k); if (!ui.types.size) TYPE_KEYS.forEach(x => ui.types.add(x)); render(); return; }
+  if (ty) { const k = ty.dataset.type; ui.hiddenTypes.has(k) ? ui.hiddenTypes.delete(k) : ui.hiddenTypes.add(k); render(); return; }
+  if (t.id === "editTypes") { closeSide(); openSettings("types"); return; }
   const p = t.closest("[data-person]");
   if (p) { const k = p.dataset.person; ui.people.has(k) ? ui.people.delete(k) : ui.people.add(k); render(); return; }
   if (t.id === "peopleAll") { ui.people.clear(); render(); return; }
@@ -262,12 +264,12 @@ function refreshOpenPop() { if (popState?.kind === "details") { const e = store.
 
 /* ---- quick create ---- */
 function quickCreate(preset, anchor) {
-  const p = { date: preset.date, start: preset.start ?? null, end: preset.end ?? (preset.start != null ? preset.start + 1 : null), type: preset.type || "mentoring" };
+  const p = { date: preset.date, start: preset.start ?? null, end: preset.end ?? (preset.start != null ? preset.start + 1 : null), type: preset.type || TYPE_KEYS[0] };
   const when = `${dayName(p.date)} ${dateLabel(p.date)}${p.start != null ? "، " + fmt(p.start) + " – " + fmtP(p.end) : ""}`;
   showPop(`<form class="qc" id="qcForm"><button type="button" class="icon x" data-close aria-label="اقفل">✕</button>
     <input class="big" id="qcTitle" placeholder="اسم الميعاد" autocomplete="off" aria-label="اسم الميعاد">
     <p class="when">${when}</p>
-    <div class="tags" role="radiogroup">${TYPE_KEYS.map(k => `<button type="button" role="radio" class="tag ${k}" data-qtype="${k}" aria-checked="${k === p.type}">${TYPES[k]}</button>`).join("")}</div>
+    <div class="tags" role="radiogroup">${TYPE_KEYS.map(k => `<button type="button" role="radio" class="tag" style="--c:${typeColor(k)}" data-qtype="${esc(k)}" aria-checked="${k === p.type}">${esc(typeName(k))}</button>`).join("")}</div>
     <div class="pop-acts" style="border:0;padding-top:4px"><button class="btn pri" type="submit">احفظ</button><button class="btn" type="button" data-more>تفاصيل ومدعوين</button></div></form>`, anchor, { kind: "quick", preset: p });
   const f = $("qcForm");
   setTimeout(() => $("qcTitle").focus(), 20);
@@ -294,14 +296,15 @@ function openDetails(id, anchor, keep = false) {
   const st = { accepted: "موافق", declined: "معتذر", tentative: "يمكن", needsAction: "مستني رد" };
   const clash = (lastCtx?.clashes.list || []).filter(c => c.x.id === id || c.y.id === id).map(c => (c.x.id === id ? c.y : c.x).title);
   showPop(`<button type="button" class="icon x" data-close aria-label="اقفل">✕</button>
-    <div class="pop-top" style="--c:${TYPE_COLOR[e.type]}"><i></i><div><h3>${esc(e.title)}</h3><span class="mute" style="font-size:14px">${dayName(e.date)} ${dateLabel(e.date)}، ${timeTxt(e)}</span></div></div>
+    <div class="pop-top" style="--c:${typeColor(e.type)}"><i></i><div><h3>${esc(e.title)}</h3><span class="mute" style="font-size:14px">${dayName(e.date)} ${dateLabel(e.date)}، ${timeTxt(e)}</span></div></div>
     <div class="pop-rows">
       ${e.room || e.count != null ? `<div class="pop-row"><span>⌂</span><span>${[esc(e.room), e.count != null && ar(e.count) + " فرد"].filter(Boolean).join("، ")}</span></div>` : ""}
       ${e.details ? `<div class="pop-row"><span>≡</span><span>${esc(e.details)}</span></div>` : ""}
-      <div class="pop-row"><span>◆</span><span>${TYPES[e.type]}${e.owner ? `، ضافه ${e.owner === store.me.email ? "انت" : esc(personLabel(owner))}` : ""}</span></div>
+      <div class="pop-row"><span>◆</span><span>${esc(typeName(e.type))}${e.owner ? `، ضافه ${e.owner === store.me.email ? "انت" : esc(personLabel(owner))}` : ""}</span></div>
       ${invitedMe(e) ? `<div class="pop-row"><span>✉</span><span>دعاك ${esc(store.nameOf(e.owner) || e.owner)}</span></div>` : ""}
       ${clash.length ? `<div class="pop-row" style="color:var(--clash)"><span>!</span><span>متداخل مع ${clash.map(t => "«" + esc(t) + "»").join(" و")}</span></div>` : ""}
       ${e.attendees.length ? `<div class="pop-row"><span>☺</span><div class="pop-ppl">${e.attendees.map(x => ({ ...x, name: x.name || store.nameOf(x.email) })).map(a => `<div class="p">${avatar(a, "xs")}<span>${esc(personLabel(a))}</span><small class="${a.status}">${st[a.status] || st.needsAction}</small></div>`).join("")}</div></div>` : ""}
+      ${e.series ? `<div class="pop-row"><span>↻</span><span class="mute">بيتكرر (${ar(store.live().filter(x => x.series === e.series).length)} مواعيد)</span></div>` : ""}
       ${e.gcalId ? `<div class="pop-row"><span>✓</span><span class="mute">على تقويم جوجل${e.gcalOwner && e.gcalOwner !== store.me.email ? " بتاع " + esc(store.nameOf(e.gcalOwner) || e.gcalOwner) : ""}</span></div>` : ""}
     </div>
     ${invitedMe(e) ? `<div class="reply"><span>ردّك:</span>${[["accepted", "هحضر"], ["tentative", "يمكن"], ["declined", "مش هقدر"]].map(([k, t]) => `<button type="button" class="chip-btn" data-rsvp="${k}" aria-pressed="${myStatus(e) === k}">${t}</button>`).join("")}</div>` : ""}
@@ -325,7 +328,20 @@ function openDetails(id, anchor, keep = false) {
     if (a === "edit") { closePop(); openEditor(id); }
     if (a === "invite") { closePop(); openInvite({ ids: [id], people: e.attendees }); }
     if (a === "dup") { const c = store.add({ ...e, id: undefined, gcalId: "", gcalOwner: "", owner: store.me.email, attendees: e.attendees.map(x => ({ ...x, status: "needsAction" })) }); closePop(); snack("اتعملت نسخة", { action: { label: "عدّلها", fn: () => openEditor(c.id) } }); }
-    if (a === "del") removeEvent(e);
+    if (a === "del") {
+      const rest = e.series ? store.live().filter(x => x.series === e.series && x.id !== e.id) : [];
+      if (!rest.length) return removeEvent(e);
+      const later = rest.filter(x => x.date > e.date).length;
+      $("pop").querySelector(".pop-acts").innerHTML = `<span class="mute" style="width:100%;font-size:13px">الميعاد ده جزء من تكرار (${ar(rest.length + 1)} مواعيد).</span>
+        <button class="btn danger" data-act="del1">امسح ده بس</button>${later ? `<button class="btn danger" data-act="delnext">ده و${ar(later)} بعده</button>` : ""}<button class="btn danger" data-act="delall">الكل</button><button class="btn ghost" data-act="cancel">إلغاء</button>`;
+    }
+    if (a === "del1") removeEvent(e);
+    if (a === "delnext" || a === "delall") {
+      const list = store.live().filter(x => x.series === e.series && (a === "delall" || x.date >= e.date));
+      closePop(); store.snap(); list.forEach(x => store.remove(x.id, { record: false }));
+      snack(`اتمسحوا ${ar(list.length)} مواعيد`, { action: undoAction, ms: 6000 });
+    }
+    if (a === "cancel") openDetails(id, popState?.anchor, true);
   };
 }
 async function removeEvent(e) {
@@ -460,23 +476,69 @@ addEventListener("keydown", k => {
 /* ---- editor ---- */
 let edId = null;
 const fPicker = createPicker($("fPeople"));
-let fType = "mentoring";
-$("fType").innerHTML = TYPE_KEYS.map(k => `<button type="button" role="radio" class="tag ${k}" data-ftype="${k}">${TYPES[k]}</button>`).join("");
-$("fType").onclick = e => { const b = e.target.closest("[data-ftype]"); if (b) setType(b.dataset.ftype); };
-const setType = k => { fType = k; $("fType").querySelectorAll("[data-ftype]").forEach(b => b.setAttribute("aria-checked", b.dataset.ftype === k)); };
+let fType = TYPE_KEYS[0], addingType = false;
+const drawTypePick = () => {
+  $("fType").innerHTML = [...TYPE_KEYS, ...(fType && !TYPE_KEYS.includes(fType) ? [fType] : [])].map(k => `<button type="button" role="radio" class="tag" style="--c:${typeColor(k)}" data-ftype="${esc(k)}" aria-checked="${k === fType}">${esc(typeName(k))}</button>`).join("") +
+    (addingType ? `<span class="newtype"><input id="ntName" class="sm" placeholder="اسم النوع، مثلاً: زيارة ميدانية"><button type="button" class="chip-btn" data-ntsave>ضيف</button><button type="button" class="link" data-ntcancel>إلغاء</button></span>` : `<button type="button" class="chip-btn" data-newtype>+ نوع جديد</button>`);
+  if (addingType) setTimeout(() => $("ntName")?.focus(), 0);
+};
+function addTypeFromEditor() {
+  const name = $("ntName")?.value.trim(); if (!name) return;
+  const list = store.typeList(), key = "t-" + uid().slice(0, 8);
+  store.saveTypes([...list, { key, name, color: TYPE_PALETTE[list.length % TYPE_PALETTE.length] }]);
+  addingType = false; setType(key); snack(`اتضاف نوع «${name}» للمؤسسة كلها`);
+}
+$("fType").onclick = e => {
+  const b = e.target.closest("[data-ftype]"); if (b) return setType(b.dataset.ftype);
+  if (e.target.closest("[data-newtype]")) { addingType = true; drawTypePick(); }
+  if (e.target.closest("[data-ntcancel]")) { addingType = false; drawTypePick(); }
+  if (e.target.closest("[data-ntsave]")) addTypeFromEditor();
+};
+$("fType").addEventListener("keydown", e => { if (e.target.id === "ntName" && e.key === "Enter") { e.preventDefault(); addTypeFromEditor(); } });
+const setType = k => { fType = k; drawTypePick(); };
 const syncNo = () => { $("fS").disabled = $("fE").disabled = $("fNo").checked; };
 $("fNo").onchange = syncNo;
 $("fS").addEventListener("change", () => { const a = parseHM($("fS").value), b = parseHM($("fE").value); if (a != null && (b == null || b <= a)) $("fE").value = hm(Math.min(23.75, a + 1)); });
 
+/* ---- repeat on chosen weekdays ---- */
+$("fRepDays").innerHTML = [6, 0, 1, 2, 3, 4, 5].map(d => `<label><input type="checkbox" value="${d}">${DAY_NAMES[d]}</label>`).join("");
+function recurDates() {
+  const start = $("fDate").value, until = $("fRepUntil").value, every = +$("fRepEvery").value || 1;
+  const days = new Set([...$("fRepDays").querySelectorAll("input:checked")].map(i => +i.value));
+  if (!start || !until || until < start || !days.size) return [];
+  const ws = weekStart(start, S().weekStartDow), out = [];
+  for (let d = start, n = 0; d <= until && n < 400; d = addDays(d, 1), n++) {
+    const wk = Math.floor((fromISO(d) - fromISO(ws)) / 864e5 / 7);
+    if (days.has(dow(d)) && wk % every === 0) out.push(d);
+  }
+  return out;
+}
+function syncRep() {
+  $("repBox").hidden = !$("fRepOn").checked;
+  if (!$("fRepOn").checked) return;
+  const list = recurDates();
+  $("fRepInfo").textContent = !list.length ? "اختار يوم واحد على الأقل، وتاريخ نهاية بعد البداية." :
+    list.length > 120 ? `ده كتير (${ar(list.length)} ميعاد). قرّب تاريخ النهاية.` :
+    `هيتعمل ${ar(list.length)} ميعاد: من ${dayName(list[0])} ${dateLabel(list[0])} لحد ${dayName(list[list.length - 1])} ${dateLabel(list[list.length - 1])}.`;
+}
+$("fRepOn").onchange = () => {
+  if ($("fRepOn").checked && !$("fRepDays").querySelector("input:checked")) { const d = dow($("fDate").value || ui.focus); $("fRepDays").querySelector(`input[value="${d}"]`).checked = true; }
+  if (!$("fRepUntil").value) $("fRepUntil").value = addDays($("fDate").value || ui.focus, 27);
+  syncRep();
+};
+["fRepDays", "fRepEvery", "fRepUntil"].forEach(id => $(id).addEventListener("change", syncRep));
+$("fDate").addEventListener("change", syncRep);
+
 function openEditor(id, preset = {}) {
   const e = id ? store.get(id) : null;
   edId = e?.id || null;
-  const v = e || { title: preset.title || "", details: "", room: "", count: null, date: preset.date || ui.focus, type: preset.type || "mentoring", start: preset.start === undefined ? 9 : preset.start, end: preset.end ?? ((preset.start ?? 9) + 1), attendees: preset.attendees || [] };
+  const v = e || { title: preset.title || "", details: "", room: "", count: null, date: preset.date || ui.focus, type: preset.type || TYPE_KEYS[0], start: preset.start === undefined ? 9 : preset.start, end: preset.end ?? ((preset.start ?? 9) + 1), attendees: preset.attendees || [] };
   $("dTitle").textContent = e ? "تعديل الميعاد" : "ميعاد جديد";
   $("fTitle").value = v.title; $("fSub").value = v.details; $("fRoom").value = v.room; $("fN").value = v.count ?? "";
   $("fDate").value = v.date; setType(v.type);
   $("fNo").checked = v.start == null; $("fS").value = hm(v.start ?? 9); $("fE").value = hm(v.end ?? 10); syncNo();
-  $("fRep").value = "0"; $("repWrap").hidden = !!e;
+  $("repWrap").hidden = !!e; $("fRepOn").checked = false; $("fRepUntil").value = ""; $("fRepEvery").value = "1";
+  $("fRepDays").querySelectorAll("input").forEach(i => i.checked = false); syncRep();
   fPicker.set(v.attendees);
   $("delete").hidden = !e; $("err").textContent = "";
   $("rooms").innerHTML = [...new Map(store.live().filter(x => x.room).map(x => [roomKey(x.room), x.room])).values()].map(r => `<option value="${esc(r)}">`).join("");
@@ -502,13 +564,16 @@ function saveForm() {
   if (added.length) store.invited(added);
   let e;
   if (edId) e = store.update(edId, f);
-  else {
-    const rep = +$("fRep").value || 0;
+  else if ($("fRepOn").checked) {
+    const dates = recurDates();
+    if (!dates.length) { $("err").textContent = "اختار أيام التكرار وتاريخ النهاية"; return null; }
+    if (dates.length > 120) { $("err").textContent = "التكرار ده كتير أوي، قرّب تاريخ النهاية"; return null; }
+    const series = uid();
     store.snap();
-    e = store.add(f, { record: false });
-    for (let k = 1; k < rep; k++) store.add({ ...f, date: addDays(f.date, 7 * k) }, { record: false });
-    if (rep > 1) snack(`اتعملوا ${ar(rep)} مواعيد، واحد كل أسبوع`);
-  }
+    dates.forEach((d, i) => { const x = store.add({ ...f, date: d, series }, { record: false }); if (i === 0) e = x; });
+    snack(`اتعملوا ${ar(dates.length)} مواعيد`, { action: undoAction });
+    return { e, added, repeated: true };
+  } else e = store.add(f);
   return { e, added };
 }
 $("edForm").addEventListener("submit", ev => {
@@ -516,7 +581,7 @@ $("edForm").addEventListener("submit", ev => {
   const wasGoogle = edId && store.get(edId)?.gcalId;
   const r = saveForm(); if (!r) return;
   closeDrawer("drawer");
-  snack(edId ? "اتحفظ" : `اتضاف «${r.e.title}»`, { action: undoAction });
+  if (!r.repeated) snack(edId ? "اتحفظ" : `اتضاف «${r.e.title}»`, { action: undoAction });
   if (wasGoogle) autoPushGoogle(r.e);
 });
 $("saveInvite").onclick = () => {
@@ -529,7 +594,7 @@ $("delete").onclick = () => { const e = store.get(edId); if (e) removeEvent(e); 
 /* ---- invite (one event or many) ---- */
 const iPicker = createPicker($("iPeople"), { onChange: () => renderInvite() });
 let iSel = new Set();
-$("iType").innerHTML += TYPE_KEYS.map(k => `<option value="${k}">${TYPES[k]} بس</option>`).join("");
+const drawITypes = () => { $("iType").innerHTML = `<option value="">حسب النوع…</option>` + TYPE_KEYS.map(k => `<option value="${esc(k)}">${esc(typeName(k))} بس</option>`).join(""); };
 function invitePool() {
   const r = $("iRange").value, base = store.live().filter(e => (S().scope === "mine" ? store.isMine(e) : true));
   if (r === "month") return base.filter(e => e.date.slice(0, 7) === ui.focus.slice(0, 7));
@@ -537,7 +602,7 @@ function invitePool() {
   return base.filter(e => e.date >= from && e.date < addDays(from, 7));
 }
 function openInvite({ ids = [], people = [] } = {}) {
-  iPicker.set(people);
+  iPicker.set(people); drawITypes();
   const first = ids.length ? store.get(ids[0]) : null;
   $("iRange").value = first && first.date.slice(0, 7) !== weekDays()[0].slice(0, 7) && !weekDays().includes(first.date) ? "month" : "week";
   if (first && !weekDays().includes(first.date) && $("iRange").value !== "month") $("iRange").value = "month";
@@ -560,7 +625,7 @@ function renderInvite() {
   list.forEach(e => {
     if (e.date !== last) { html += `<h4>${dayName(e.date)} ${dateLabel(e.date)}</h4>`; last = e.date; }
     const all = ppl.length && ppl.every(p => e.attendees.some(a => a.email === p.email));
-    html += `<label class="erow" style="--c:${TYPE_COLOR[e.type]}"><input type="checkbox" data-iid="${e.id}" ${iSel.has(e.id) ? "checked" : ""}><i></i><span>${esc(e.title)}${all ? ` <span class="already">مدعوين بالفعل</span>` : ""}</span><small>${e.start == null ? "مش محدد" : fmt(e.start) + " – " + fmtP(e.end)}</small></label>`;
+    html += `<label class="erow" style="--c:${typeColor(e.type)}"><input type="checkbox" data-iid="${e.id}" ${iSel.has(e.id) ? "checked" : ""}><i></i><span>${esc(e.title)}${all ? ` <span class="already">مدعوين بالفعل</span>` : ""}</span><small>${e.start == null ? "مش محدد" : fmt(e.start) + " – " + fmtP(e.end)}</small></label>`;
   });
   $("iList").innerHTML = html || `<p class="pk-empty">مفيش مواعيد في الفترة دي.</p>`;
   $("iCount").textContent = `${ar(iSel.size)} من ${ar(list.length)}`;
@@ -684,8 +749,25 @@ $("gPull").onclick = async () => {
 $("sStart").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${fmtP(h)}</option>`).join("");
 $("sEnd").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h + 1}">${fmtP(h + 1 === 24 ? 0 : h + 1)}</option>`).join("");
 $("sDays").innerHTML = [6, 0, 1, 2, 3, 4, 5].map(d => `<label><input type="checkbox" value="${d}">${DAY_NAMES[d]}</label>`).join("");
-function openSettings() {
+let tDraft = [];
+function drawTypesEditor() {
+  const used = {}; store.live().forEach(e => used[e.type] = (used[e.type] || 0) + 1);
+  $("sTypes").innerHTML = tDraft.map((t, i) => `<div class="trow"><button type="button" class="sw" data-tcolor="${i}" style="--c:${t.color}" aria-label="غيّر اللون"></button><input data-tname="${i}" value="${esc(t.name)}" aria-label="اسم النوع"><span class="n">${used[t.key] ? ar(used[t.key]) + " ميعاد" : ""}</span><button type="button" class="icon" data-tdel="${i}" aria-label="امسح النوع" ${tDraft.length < 2 ? "disabled" : ""}>✕</button></div>`).join("");
+}
+$("sTypes").addEventListener("click", e => {
+  const c = e.target.closest("[data-tcolor]");
+  if (c) { const t = tDraft[+c.dataset.tcolor]; t.color = TYPE_PALETTE[(TYPE_PALETTE.indexOf(t.color) + 1) % TYPE_PALETTE.length]; drawTypesEditor(); }
+  const d = e.target.closest("[data-tdel]"); if (d) { tDraft.splice(+d.dataset.tdel, 1); drawTypesEditor(); }
+});
+$("sTypes").addEventListener("input", e => { const n = e.target.closest("[data-tname]"); if (n) tDraft[+n.dataset.tname].name = n.value; });
+$("sAddType").onclick = () => {
+  tDraft.push({ key: "t-" + uid().slice(0, 8), name: "", color: TYPE_PALETTE[tDraft.length % TYPE_PALETTE.length] });
+  drawTypesEditor(); $("sTypes").querySelector(`[data-tname="${tDraft.length - 1}"]`)?.focus();
+};
+function openSettings(section) {
   const s = S();
+  tDraft = store.typeList().map(t => ({ key: t.key, name: t.name, color: t.color })); drawTypesEditor();
+  if (section === "types") setTimeout(() => $("sTypesGrp").scrollIntoView({ block: "start" }), 50);
   $("sWho").innerHTML = `${avatar(store.me, "lg")}<span><b>${esc(store.me.name || "")}</b><small>${esc(store.me.email)}</small></span><span style="flex:1"></span><button type="button" class="btn" id="switchAcc">غيّر الحساب</button>`;
   $("sName").value = store.me.name || "";
   $("sStart").value = s.startHour; $("sEnd").value = s.endHour; $("sWeek").value = s.weekStartDow; $("sSnap").value = s.snapMinutes; $("sTz").value = s.tz; $("sSend").value = s.sendUpdates;
@@ -705,6 +787,9 @@ $("setForm").addEventListener("submit", x => {
   const days = [...$("sDays").querySelectorAll("input:checked")].map(i => +i.value);
   store.saveSettings({ startHour: a, endHour: b, weekStartDow: +$("sWeek").value, snapMinutes: +$("sSnap").value, tz, sendUpdates: $("sSend").value, workDays: days.length ? days : [6, 0, 1, 2, 3, 4] });
   const nm = $("sName").value.trim(); if (nm && nm !== store.me.name) store.renameMe(nm);
+  const types = tDraft.filter(t => t.name.trim());
+  const cur = store.typeList().map(t => [t.key, t.name, t.color].join("|")).join(",");
+  if (types.length && types.map(t => [t.key, t.name.trim(), t.color].join("|")).join(",") !== cur) store.saveTypes(types);
   closeDrawer("settings"); snack("اتحفظت الإعدادات"); render();
 });
 $("settings").addEventListener("click", e => { if (e.target.id === "switchAcc") switchAccount(); });

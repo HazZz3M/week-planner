@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=202612071156">
+<link rel="stylesheet" href="css/style.css?v=202612071207">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -108,12 +108,18 @@
           <input id="fE" type="time" step="900" aria-label="لـ">
         </div>
         <label class="tgl"><input type="checkbox" id="fNo"><span>الوقت لسه مش محدد</span></label>
-        <label class="fld" id="repWrap">يتكرر
-          <select id="fRep">
-            <option value="0">مرة واحدة</option><option value="2">كل أسبوع، أسبوعين</option>
-            <option value="4">كل أسبوع، ٤ أسابيع</option><option value="8">كل أسبوع، ٨ أسابيع</option>
-          </select>
-        </label>
+        <div id="repWrap" class="rep">
+          <label class="tgl"><input type="checkbox" id="fRepOn"><span>يتكرر</span></label>
+          <div id="repBox" class="grp" hidden>
+            <span class="lbl sm">في أيام</span>
+            <div class="days" id="fRepDays"></div>
+            <div class="row2">
+              <label class="fld">كل<select id="fRepEvery"><option value="1">أسبوع</option><option value="2">أسبوعين</option><option value="3">٣ أسابيع</option><option value="4">٤ أسابيع</option></select></label>
+              <label class="fld">لحد يوم<input type="date" id="fRepUntil"></label>
+            </div>
+            <p class="mute" id="fRepInfo" style="margin:0;font-size:13px"></p>
+          </div>
+        </div>
       </div>
 
       <div class="grp">
@@ -212,6 +218,12 @@
         <label class="fld">المنطقة الزمنية<input id="sTz" list="tzs" dir="ltr"></label>
         <datalist id="tzs"><option value="Africa/Cairo"><option value="Asia/Riyadh"><option value="Asia/Dubai"><option value="Europe/London"><option value="UTC"></datalist>
       </div>
+      <div class="grp" id="sTypesGrp">
+        <span class="lbl">أنواع المواعيد <span class="mute">· للمؤسسة كلها</span></span>
+        <div class="tlist" id="sTypes"></div>
+        <button type="button" class="chip-btn" id="sAddType" style="justify-self:start">+ نوع جديد</button>
+        <p class="mute" style="font-size:12px;margin:0">دوس على الدايرة عشان تغيّر اللون. المواعيد القديمة من نوع اتمسح بتفضل باسمه ولونه.</p>
+      </div>
       <div class="grp">
         <span class="lbl">تقويم جوجل</span>
         <div class="gline"><span class="dot" id="gDot"></span><span id="gText">مش متوصل</span></div>
@@ -247,6 +259,6 @@
 
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=202612071156"></script>
+<script type="module" src="js/app.js?v=202612071207"></script>
 </body>
 </html>

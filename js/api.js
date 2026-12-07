@@ -1,9 +1,9 @@
 // Talks to the Apps Script web app that stores everything in the Google Sheet.
 // Changes are written locally first, queued, and pushed in the background; other people's
 // changes are pulled every PULL_EVERY ms and whenever the tab comes back into view.
-import { API_URL, PULL_EVERY } from "./config.js?v=202612071156";
-import { store } from "./store.js?v=202612071156";
-import { hm, parseHM } from "./util.js?v=202612071156";
+import { API_URL, PULL_EVERY } from "./config.js?v=202612071207";
+import { store } from "./store.js?v=202612071207";
+import { hm, parseHM } from "./util.js?v=202612071207";
 
 export const online = () => !!API_URL;
 let status = API_URL ? "idle" : "local";   // local | idle | saving | saved | offline | error
@@ -38,6 +38,7 @@ function absorb(j) {
   if (j.members) n += store.merge("members", j.members);
   if (j.contacts) n += store.merge("contacts", j.contacts);
   if (j.groups) n += store.merge("groups", j.groups);
+  if (j.types) n += store.merge("types", j.types);
   if (j.serverTime) store.watermark = Math.max(store.watermark, j.serverTime - 2000); // small overlap: never miss a row
   store.persist();
   return n;
@@ -65,15 +66,15 @@ export async function sync() {
   busy = true;
   try {
     const out = store.takeOutbox();
-    const count = out.events.length + out.contacts.length + out.groups.length + out.members.length;
+    const count = out.events.length + out.contacts.length + out.groups.length + out.members.length + out.types.length;
     if (count) {
       setStatus("saving");
-      const j = await call("push", { events: out.events.map(evToWire), contacts: out.contacts, groups: out.groups, members: out.members });
+      const j = await call("push", { events: out.events.map(evToWire), contacts: out.contacts, groups: out.groups, members: out.members, types: out.types });
       store.acknowledge(out, j.accepted || {});
       // the Sheet had something newer than what we sent: take it
       const nw = j.newer || {};
       if (nw.events?.length) store.merge("events", nw.events.map(evFromWire), { force: true });
-      ["contacts", "groups", "members"].forEach(k => nw[k]?.length && store.merge(k, nw[k], { force: true }));
+      ["contacts", "groups", "members", "types"].forEach(k => nw[k]?.length && store.merge(k, nw[k], { force: true }));
     }
     const p = await call("pull", { since: store.watermark });
     const changed = absorb(p);
@@ -90,7 +91,7 @@ export async function sync() {
 let pushTimer;
 export function start() {
   if (!API_URL) { setStatus("local"); return; }
-  store.on(kind => { if (kind === "data" || kind === "people") { clearTimeout(pushTimer); pushTimer = setTimeout(sync, 700); } });
+  store.on(kind => { if (kind === "data" || kind === "people" || kind === "types") { clearTimeout(pushTimer); pushTimer = setTimeout(sync, 700); } });
   setInterval(() => { if (document.visibilityState === "visible") sync(); }, PULL_EVERY);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });
   addEventListener("online", sync);

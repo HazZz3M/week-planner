@@ -6,12 +6,25 @@ export const ar = n => String(n).replace(/\d/g, d => "٠١٢٣٤٥٦٧٨٩"[d]);
 export const pad = n => String(n).padStart(2, "0");
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
-export const TYPES = {
-  mentoring: "منتورينج",
-  training: "تدريب",
-  planning: "تخطيط",
-  meeting: "اجتماع",
-};
+/* ---------- event types: an org-wide list kept in the Sheet; these are the starting four ---------- */
+export const DEFAULT_TYPES = [
+  { key: "mentoring", name: "منتورينج", color: "#6e56cf", order: 1 },
+  { key: "training", name: "تدريب", color: "#0284c7", order: 2 },
+  { key: "planning", name: "تخطيط", color: "#64748b", order: 3 },
+  { key: "meeting", name: "اجتماع", color: "#d97706", order: 4 },
+];
+export const TYPE_PALETTE = ["#6e56cf", "#0284c7", "#0f766e", "#15803d", "#65a30d", "#d97706", "#c2410c", "#be123c", "#a21caf", "#64748b"];
+// Live, shared objects: setTypes() refills them in place so every module sees the change.
+export const TYPES = {}, TYPE_COLOR = {}, TYPE_KEYS = [];
+const KNOWN = {}; // removed types keep their name and colour on old events
+export function setTypes(list, all = []) {
+  all.forEach(t => { KNOWN[t.key] = t; });
+  Object.keys(TYPES).forEach(k => delete TYPES[k]); Object.keys(TYPE_COLOR).forEach(k => delete TYPE_COLOR[k]); TYPE_KEYS.length = 0;
+  (list && list.length ? list : DEFAULT_TYPES).slice().sort((a, b) => (+a.order || 0) - (+b.order || 0)).forEach(t => { TYPES[t.key] = t.name; TYPE_COLOR[t.key] = t.color || "#64748b"; TYPE_KEYS.push(t.key); });
+}
+setTypes(DEFAULT_TYPES);
+export const typeName = k => TYPES[k] || KNOWN[k]?.name || "من غير نوع";
+export const typeColor = k => TYPE_COLOR[k] || KNOWN[k]?.color || "#94a3b8";
 
 /* ---------- hours (stored as decimal hours, e.g. 9.5 = 9:30) ---------- */
 const split = h => { let H = Math.floor(h), M = Math.round((h - H) * 60); if (M === 60) { H++; M = 0; } return [H, M]; };
