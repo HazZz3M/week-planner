@@ -1,9 +1,9 @@
 // Talks to the Apps Script web app that stores everything in the Google Sheet.
 // Changes are written locally first, queued, and pushed in the background; other people's
 // changes are pulled every PULL_EVERY ms and whenever the tab comes back into view.
-import { API_URL, PULL_EVERY } from "./config.js?v=202612071226";
-import { store } from "./store.js?v=202612071226";
-import { hm, parseHM } from "./util.js?v=202612071226";
+import { API_URL, PULL_EVERY } from "./config.js?v=202612071313";
+import { store } from "./store.js?v=202612071313";
+import { hm, parseHM } from "./util.js?v=202612071313";
 
 export const online = () => !!API_URL;
 let status = API_URL ? "idle" : "local";   // local | idle | saving | saved | offline | error
@@ -118,4 +118,10 @@ export async function sendInvites(eventIds, people, note = "") {
   if (Object.keys(store.outbox.events).some(id => eventIds.includes(id))) { await new Promise(r => setTimeout(r, 400)); await sync(); }
   const j = await call("invite", { eventIds, people: people.map(p => ({ email: p.email, name: p.name || "" })), note });
   return j;
+}
+
+/** My private calendar-subscription address (.ics). reset = new address, the old one stops working. */
+export async function feedLink(reset = false) {
+  const j = await call("feed", { reset });
+  return j.url;
 }

@@ -1,8 +1,8 @@
 // Google Calendar via Google Identity Services (token model) + Calendar REST API v3.
 // Runs fully in the browser: no server, no secret. Needs an OAuth "Web application" Client ID
 // whose Authorized JavaScript origins include the page origin (see README).
-import { utcToZoned, addDays, zonedToUtc, hm } from "./util.js?v=202612071226";
-import { describe } from "./ics.js?v=202612071226";
+import { utcToZoned, addDays, zonedToUtc, hm } from "./util.js?v=202612071313";
+import { describe } from "./ics.js?v=202612071313";
 
 const SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
@@ -155,4 +155,37 @@ export async function freeBusy(e, s) {
     out[email.toLowerCase()] = v.errors?.length ? "unknown" : (v.busy || []).length ? "busy" : "free";
   });
   return out;
+}
+
+/* ---------- personal copies (auto-sync, see gsync.js) ---------- */
+/** My planner copies between two local dates: [{gid, plannerId, sig}]. */
+export async function listCopies(fromIso, toIso, s) {
+  const out = []; let pageToken;
+  do {
+    const r = await api(s, `/calendars/${cal(s)}/events`, {
+      query: {
+        timeMin: zonedToUtc(fromIso, 0, s.tz).toISOString(), timeMax: zonedToUtc(toIso, 0, s.tz).toISOString(),
+        singleEvents: "true", maxResults: "2500", fields: "nextPageToken,items(id,status,extendedProperties)",
+        ...(pageToken ? { pageToken } : {}),
+      },
+    });
+    (r.items || []).forEach(g => {
+      const p = g.extendedProperties?.private;
+      if (g.status !== "cancelled" && p?.plannerCopy) out.push({ gid: g.id, plannerId: p.plannerCopy, sig: p.plannerSig || "" });
+    });
+    pageToken = r.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+export async function saveCopy(body, gid, s) {
+  const query = { sendUpdates: "none" };
+  if (gid) {
+    try { return await api(s, `/calendars/${cal(s)}/events/${encodeURIComponent(gid)}`, { method: "PUT", body, query }); }
+    catch (err) { if (err.status !== 404 && err.status !== 410) throw err; }
+  }
+  return api(s, `/calendars/${cal(s)}/events`, { method: "POST", body, query });
+}
+export async function removeCopy(gid, s) {
+  try { await api(s, `/calendars/${cal(s)}/events/${encodeURIComponent(gid)}`, { method: "DELETE", query: { sendUpdates: "none" } }); }
+  catch (err) { if (err.status !== 404 && err.status !== 410) throw err; }
 }

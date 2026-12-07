@@ -1,6 +1,6 @@
 // All app data lives here: a local cache (so the page opens instantly and works offline)
 // plus an outbox of changes waiting to reach the shared Google Sheet.
-import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes, setPersonalTypes } from "./util.js?v=202612071226";
+import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes, setPersonalTypes } from "./util.js?v=202612071313";
 
 const K = { token: "wp2/token", code: "wp2/code", cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
 const OLD = { events: "week-planner/events/v1", settings: "week-planner/settings/v1" };
@@ -9,7 +9,7 @@ export const DEFAULT_SETTINGS = {
   startHour: 8, endHour: 18,
   weekStartDow: 6, workDays: [6, 0, 1, 2, 3, 4],
   snapMinutes: 30, tz: localTz(),
-  organizer: "", calendarId: "primary", sendUpdates: "all",
+  organizer: "", calendarId: "primary", sendUpdates: "all", gAuto: false, gRemind: 30,
   theme: "auto", view: "week", scope: "mine",
 };
 export { TYPE_KEYS };

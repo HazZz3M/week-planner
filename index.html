@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=202612071226">
+<link rel="stylesheet" href="css/style.css?v=202612071313">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -251,6 +251,25 @@
         <button type="button" class="chip-btn" id="sAddType" style="justify-self:start">+ نوع جديد</button>
         <p class="mute" style="font-size:12px;margin:0">دوس على الدايرة عشان تغيّر اللون. المواعيد القديمة من نوع اتمسح بتفضل باسمه ولونه.</p>
       </div>
+      <div class="grp" id="sMyCal">
+        <span class="lbl">مواعيدي في تقويمي</span>
+        <div class="mycal">
+          <b>لينك الاشتراك</b>
+          <p class="mute">ضيف جدولك لتقويم جوجل أو الآيفون مرة واحدة، وهو يتحدّث لوحده: مواعيدك الخاصة والمواعيد اللي انت معزوم عليها. جوجل بيحدّثه كل كام ساعة، فالميعاد الجديد ممكن ياخد وقت لحد ما يظهر.</p>
+          <div class="row-tools">
+            <button type="button" class="btn pri" id="fGoogle">ضيفه لتقويم جوجل</button>
+            <button type="button" class="btn" id="fCopy">انسخ اللينك</button>
+            <button type="button" class="btn ghost" id="fReset">لينك جديد</button>
+          </div>
+          <p class="mute sm" id="fMsg">اللينك ده سرّي: أي حد معاه يقدر يشوف جدولك. لو اتنشر، اعمل لينك جديد والقديم هيبطّل.</p>
+        </div>
+        <div class="mycal">
+          <label class="tgl"><input type="checkbox" id="gAuto"><span><b>سجّل مواعيدي في تقويم جوجل على طول</b></span></label>
+          <p class="mute">أي ميعاد تضيفه أو تعدّله هنا بيتسجّل في تقويمك في ساعتها، وجوجل يفكّرك بيه. شغّال وانت فاتح المخطط.</p>
+          <label class="fld">فكّرني قبلها<select id="gRemind"><option value="0">من غير تنبيه</option><option value="10">١٠ دقايق</option><option value="30">نص ساعة</option><option value="60">ساعة</option><option value="1440">يوم</option></select></label>
+          <div class="gline"><span class="dot" id="gsDot"></span><span id="gsText">مقفول</span><button type="button" class="btn sm" id="gsNow" hidden>وصّل وكمّل</button></div>
+        </div>
+      </div>
       <div class="grp">
         <span class="lbl">تقويم جوجل</span>
         <div class="gline"><span class="dot" id="gDot"></span><span id="gText">مش متوصل</span></div>
@@ -286,6 +305,6 @@
 
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=202612071226"></script>
+<script type="module" src="js/app.js?v=202612071313"></script>
 </body>
 </html>

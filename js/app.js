@@ -1,14 +1,15 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
   isoRange, dow, fromISO, utcToZoned, validTz, uid, TYPES, TYPE_PALETTE, typeName, typeColor, typeKeys, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js?v=202612071226";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071226";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071226";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071226";
-import * as gcal from "./gcal.js?v=202612071226";
-import * as api from "./api.js?v=202612071226";
-import { createPicker } from "./picker.js?v=202612071226";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071226";
+} from "./util.js?v=202612071313";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071313";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071313";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071313";
+import * as gcal from "./gcal.js?v=202612071313";
+import * as gsync from "./gsync.js?v=202612071313";
+import * as api from "./api.js?v=202612071313";
+import { createPicker } from "./picker.js?v=202612071313";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071313";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
@@ -103,7 +104,7 @@ function startApp() {
   if (api.online() && !store.token()) { showLogin("أمّنا الدخول: محتاجين نتأكد من إيميلك مرة واحدة على الجهاز ده. مواعيدك محفوظة ومش هتضيع."); return; }
   if (!store.inOrg() && S().scope !== "mine") store.saveSettings({ scope: "mine" });
   $("login").hidden = true; $("app").hidden = false;
-  if (!started) { started = true; api.start(); setInterval(() => { if (!drag && !popOpen()) render(); }, 60_000); }
+  if (!started) { started = true; api.start(); if (S().gAuto) setTimeout(() => gsync.syncNow(S()), 4000); setInterval(() => { if (!drag && !popOpen()) render(); }, 60_000); }
   else api.sync();
   if (store.migratedCount) { snack(`نقلنا ${ar(store.migratedCount)} ميعاد كانوا على الجهاز ده لحسابك`, { ms: 6000 }); store.migratedCount = 0; }
   render();
@@ -837,6 +838,81 @@ $("gPull").onclick = async () => {
   } catch (err) { snack(gErr(err), { ms: 6000 }); }
 };
 
+/* ====================================================================== my events in my calendar */
+// 1) A private .ics address any calendar app can subscribe to (refreshes on Google's schedule).
+// 2) Auto-sync: while the planner is open, a copy of each of my events goes to my Google Calendar with a reminder.
+const FEED_NOTE = "اللينك ده سرّي: أي حد معاه يقدر يشوف جدولك. لو اتنشر، اعمل لينك جديد والقديم هيبطّل.";
+let feedUrl = "", feedArm = false;
+const feedErr = err => err.code === "bad_session" ? "سجّل دخول تاني" : (err.message === "Failed to fetch" ? "النت فاصل" : err.message);
+async function getFeed(reset = false) { if (!feedUrl || reset) feedUrl = await api.feedLink(reset); return feedUrl; }
+function showFeed(u, msg) {
+  $("fMsg").innerHTML = `${esc(msg)}<input class="feedurl" readonly dir="ltr" value="${esc(u)}" aria-label="لينك الاشتراك">`;
+  const i = $("fMsg").querySelector("input"); i.onfocus = () => i.select();
+}
+$("fGoogle").onclick = async () => {
+  const w = window.open("about:blank", "_blank"); // opened inside the click so it isn't blocked
+  try {
+    const u = await getFeed();
+    const g = "https://calendar.google.com/calendar/r?cid=" + encodeURIComponent(u.replace(/^https:/, "webcal:"));
+    if (w) w.location.href = g; else location.href = g;
+    showFeed(u, "في الصفحة اللي اتفتحت دوس «إضافة». لو جوجل ماقبلوش، انسخ اللينك ده وضيفه من «تقاويم أخرى ← من عنوان URL»:");
+  } catch (err) { w?.close(); snack("مقدرناش نجيب اللينك: " + feedErr(err), { ms: 6000 }); }
+};
+$("fCopy").onclick = async () => {
+  try {
+    const u = await getFeed();
+    let copied = false; try { await navigator.clipboard.writeText(u); copied = true; } catch {}
+    showFeed(u, copied ? "اتنسخ. الصقه في التقويم (جوجل: «تقاويم أخرى ← من عنوان URL»، الآيفون: الإعدادات ← التقويم ← الحسابات ← إضافة تقويم مشترك):" : "انسخ اللينك ده:");
+    if (copied) snack("اتنسخ اللينك");
+  } catch (err) { snack("مقدرناش نجيب اللينك: " + feedErr(err), { ms: 6000 }); }
+};
+$("fReset").onclick = async () => {
+  if (!feedArm) { feedArm = true; $("fReset").textContent = "متأكد؟ القديم هيبطّل"; setTimeout(() => { feedArm = false; $("fReset").textContent = "لينك جديد"; }, 5000); return; }
+  feedArm = false; $("fReset").textContent = "لينك جديد";
+  try { const u = await getFeed(true); showFeed(u, "ده اللينك الجديد، والقديم بطّل. شيل الاشتراك القديم من تقويمك وضيف ده:"); }
+  catch (err) { snack("مقدرناش نعمل لينك جديد: " + feedErr(err), { ms: 6000 }); }
+};
+
+const clock = ms => new Date(ms).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
+function renderMyCal(st = gsync.getState()) {
+  const s = S(), dot = $("gsDot"), txt = $("gsText"), btn = $("gsNow");
+  $("gAuto").checked = !!s.gAuto; $("gRemind").value = String(s.gRemind ?? 30); $("gRemind").disabled = !s.gAuto;
+  dot.className = "dot"; btn.hidden = true; btn.textContent = "وصّل وكمّل";
+  if (!s.gAuto) { txt.textContent = "مقفول"; return; }
+  if (!gcal.isConnected() || st.error === "need_auth") { dot.classList.add("warn"); txt.textContent = "واقف لحد ما توصّل جوجل"; btn.hidden = false; return; }
+  if (st.error) { dot.classList.add("bad"); txt.textContent = "جوجل: " + st.error; btn.hidden = false; btn.textContent = "جرّب تاني"; return; }
+  dot.classList.add("on"); txt.textContent = st.at ? `${ar(st.count)} ميعاد في تقويمك · آخر تحديث ${clock(st.at)}` : "بيسجّل…";
+}
+let nagAt = 0;
+gsync.onState(st => {
+  renderMyCal(st);
+  if (S().gAuto && st.error === "need_auth" && Date.now() - nagAt > 30 * 60e3) {
+    nagAt = Date.now();
+    snack("تسجيل مواعيدك في تقويم جوجل واقف", { ms: 12000, action: { label: "وصّل", fn: resumeSync } });
+  }
+});
+async function resumeSync() {
+  try { await gcal.connect(G(), { silent: true }); gsync.syncNow(S()); }
+  catch (err) { snack(gErr(err), { ms: 6000 }); }
+}
+$("gsNow").onclick = resumeSync;
+$("gAuto").onchange = async () => {
+  if ($("gAuto").checked) {
+    try { if (!gcal.isConnected()) await gcal.connect(G()); }
+    catch (err) { $("gAuto").checked = false; snack(gErr(err), { ms: 6000 }); return; }
+    store.saveSettings({ gAuto: true }); renderMyCal(); gsync.syncNow(S());
+    snack("هنسجّل مواعيدك في تقويم جوجل");
+  } else {
+    store.saveSettings({ gAuto: false }); renderMyCal();
+    if (gcal.isConnected()) snack("بطّلنا التسجيل. المواعيد اللي اتسجّلت لسه في تقويمك.", { ms: 9000, action: { label: "امسحها من تقويمي", fn: async () => {
+      try { const n = await gsync.removeAll(S()); snack(`اتمسح ${ar(n)} ميعاد من تقويمك`); } catch (err) { snack(gErr(err), { ms: 6000 }); }
+    } } });
+  }
+};
+$("gRemind").onchange = () => { store.saveSettings({ gRemind: +$("gRemind").value }); gsync.schedule(S(), 300); };
+gcal.onAuth(on => { renderMyCal(); if (on) gsync.schedule(S(), 300); });
+store.on(kind => { if (kind !== "settings" && kind !== "me") gsync.schedule(S()); });
+
 /* ====================================================================== settings + account */
 $("sStart").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${fmtP(h)}</option>`).join("");
 $("sEnd").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h + 1}">${fmtP(h + 1 === 24 ? 0 : h + 1)}</option>`).join("");
@@ -882,7 +958,8 @@ function openSettings(section) {
   $("themeSeg").querySelectorAll("[data-theme]").forEach(b => b.setAttribute("aria-pressed", b.dataset.theme === s.theme));
   $("sData").textContent = api.online() ? `كل المواعيد والمدعوين متخزنين في شيت جوجل، ونسخة على الجهاز عشان يفتح بسرعة ويشتغل من غير نت. ${store.pending() ? ar(store.pending()) + " تعديل مستني يترفع." : "كله مترفع."}` : "الشيت لسه مش مربوط، فالمواعيد محفوظة على الجهاز ده بس.";
   $("sSheet").hidden = !SHEET_URL || !admin(); $("sSheet").href = admin() ? SHEET_URL : "#";
-  renderGoogle(); openDrawer("settings");
+  $("sMyCal").hidden = !api.online(); $("fMsg").innerHTML = FEED_NOTE; feedArm = false; $("fReset").textContent = "لينك جديد";
+  renderGoogle(); renderMyCal(); openDrawer("settings");
 }
 $("sClose").onclick = $("sCancel").onclick = () => closeDrawer("settings");
 let roleDraft = {};

@@ -73,6 +73,7 @@ function setup() {
 function doGet(e) {
   const q = (e && e.parameter) || {};
   if (q.rsvp) return rsvpPage(q);
+  if (q.feed) return feedIcs(q);
   return out({ ok: true, app: 'week-planner', serverTime: Date.now() });
 }
 
@@ -97,6 +98,7 @@ function doPost(e) {
       case 'pull':     return out(pull(email, +req.since || 0));
       case 'push':     return out(push(email, req));
       case 'invite':   return out(invite(email, req));
+      case 'feed':     return out({ ok: true, url: feedUrl(email, !!req.reset) });
       default:         return out({ ok: false, error: 'unknown_action' });
     }
   } catch (err) {
@@ -381,6 +383,74 @@ function log(email, action, ref, detail) {
   const sh = book().getSheetByName('Log');
   sh.appendRow([new Date().toISOString(), email, action, ref, String(detail || '').slice(0, 300)]);
 }
+
+
+/* ------------------------------------------------------------------ calendar subscription */
+// Each person gets a private .ics address (Google Calendar ▸ Other calendars ▸ From URL, iPhone, Outlook).
+// It lists what is theirs: their private events, org events they made, and org events they're invited
+// to and haven't declined. The key lives in Script Properties; "reset" makes the old address stop working.
+
+function feedKey(email, reset) {
+  const p = PropertiesService.getScriptProperties(), k = 'FEED_' + email;
+  let v = p.getProperty(k);
+  if (!v || reset) { v = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '').slice(0, 8); p.setProperty(k, v); }
+  return v;
+}
+function feedUrl(email, reset) { return serviceUrl() + '?feed=' + encodeURIComponent(email) + '&k=' + feedKey(email, reset); }
+
+function isMine(r, email) {
+  if (r.deleted) return false;
+  if (r.scope === 'private') return r.owner === email;
+  if (r.owner === email) return true;
+  const me = (r.attendees || []).find(a => a.email === email);
+  return !!me && me.status !== 'declined';
+}
+
+function feedIcs(q) {
+  const email = String(q.feed || '').trim().toLowerCase();
+  const key = PropertiesService.getScriptProperties().getProperty('FEED_' + email);
+  if (!key || q.k !== key) return ContentService.createTextOutput('Not found').setMimeType(ContentService.MimeType.TEXT);
+  loadTypes(); loadPersonalTypes(email);
+  const from = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+  const name = (readTab('Members').rows.find(r => r.email === email) || {}).name || email;
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//week-planner//AR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    'X-WR-CALNAME:' + icsEsc('مخطط الأسبوع · ' + name), 'X-WR-TIMEZONE:' + TZ,
+    'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+  readTab('Events').rows.filter(r => r.date >= from && isMine(r, email)).forEach(r => {
+    const d = r.date.replace(/-/g, ''), t = x => { const q = String(x).split(':'); return ('0' + (+q[0] || 0)).slice(-2) + ('0' + (+q[1] || 0)).slice(-2) + '00'; };
+    const me = (r.attendees || []).find(a => a.email === email);
+    L.push('BEGIN:VEVENT', 'UID:' + r.id + '@week-planner', 'DTSTAMP:' + stamp,
+      'LAST-MODIFIED:' + new Date(+r.updatedAt || Date.now()).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''));
+    if (r.start && r.end) L.push('DTSTART;TZID=' + TZ + ':' + d + 'T' + t(r.start), 'DTEND;TZID=' + TZ + ':' + d + 'T' + t(r.end));
+    else L.push('DTSTART;VALUE=DATE:' + d, 'DTEND;VALUE=DATE:' + new Date(Date.parse(r.date + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10).replace(/-/g, ''));
+    L.push('SUMMARY:' + icsEsc(r.title));
+    const type = r.scope === 'private' ? (P_TYPE_AR[r.type] || TYPE_AR[r.type]) : TYPE_AR[r.type];
+    const desc = [r.details, type && 'النوع: ' + type, r.scope !== 'private' && r.owner !== email && 'من: ' + ((readTab('Members').rows.find(m => m.email === r.owner) || {}).name || r.owner), 'مخطط الأسبوع: ' + APP_URL].filter(Boolean).join('\n');
+    L.push('DESCRIPTION:' + icsEsc(desc));
+    if (r.room) L.push('LOCATION:' + icsEsc(r.room));
+    if (me && me.status === 'tentative') L.push('STATUS:TENTATIVE');
+    if (r.start) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + icsEsc(r.title), 'TRIGGER:-PT30M', 'END:VALARM');
+    L.push('END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+  return ContentService.createTextOutput(L.map(fold).join('\r\n') + '\r\n').setMimeType(ContentService.MimeType.ICAL);
+}
+const TZ = 'Africa/Cairo';
+const icsEsc = s => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+/** Lines of at most 75 bytes (UTF-8), never splitting a character. */
+function fold(line) {
+  const out = []; let cur = '', n = 0;
+  for (const ch of line) {
+    const c = ch.codePointAt(0), b = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    if (n + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; n = 0; }
+    cur += ch; n += b;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
+const P_TYPE_AR = {};
+function loadPersonalTypes(email) { try { readTab('Types').rows.filter(t => t.owner === email && !t.deleted).forEach(t => { P_TYPE_AR[String(t.key).split('|').pop()] = t.name; }); } catch (_) {} }
 
 
 /* ------------------------------------------------------------------ e-mail invitations */
