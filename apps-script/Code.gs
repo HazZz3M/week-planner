@@ -8,8 +8,9 @@
  * Every tab is a plain table you can read in the Sheet. Rows are never hard-deleted:
  * a deleted event keeps its row with deleted = TRUE, so other devices learn about it.
  *
- * Optional Script Properties (Project Settings ▸ Script properties):
- *   ALLOWED_DOMAINS  e.g. "athareg.com,gmail.com"  — empty = anyone with the link can sign in
+ * Script Properties (Project Settings ▸ Script properties):
+ *   ACCESS_CODE      the code people type once when they sign in. Without it nobody can read or write.
+ *   ALLOWED_DOMAINS  optional, e.g. "athareg.com,gmail.com" — limits which e-mails can sign in
  */
 
 // The Sheet that holds the data. A bound script uses its own Sheet; a standalone one
@@ -71,6 +72,8 @@ function doPost(e) {
   const email = String(req.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return out({ ok: false, error: 'bad_email' });
   if (!allowed(email)) return out({ ok: false, error: 'not_allowed' });
+  const code = PropertiesService.getScriptProperties().getProperty('ACCESS_CODE') || '';
+  if (!code || String(req.code || '').trim() !== code) return out({ ok: false, error: 'bad_code' });
 
   const lock = LockService.getScriptLock();
   try {

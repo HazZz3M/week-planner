@@ -22,7 +22,7 @@ async function call(action, body = {}) {
     method: "POST",
     // text/plain keeps this a "simple" request, so the browser skips the CORS preflight Apps Script can't answer.
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, email: store.me?.email, name: store.me?.name, ...body }),
+    body: JSON.stringify({ action, email: store.me?.email, name: store.me?.name, code: store.code(), ...body }),
     redirect: "follow",
   });
   if (!res.ok) throw new Error("HTTP " + res.status);
@@ -44,10 +44,10 @@ function absorb(j) {
 }
 
 /** Sign in (or refresh the profile). Returns the member row from the Sheet. */
-export async function hello(email, name) {
+export async function hello(email, name, code) {
   if (!API_URL) return { email, name, role: "member" };
-  const prev = store.me;
-  store.me = { email, name };
+  const prev = store.me, prevCode = store.code();
+  store.me = { email, name }; store.setCode(code);
   try {
     setStatus("saving");
     const j = await call("hello", { name });
@@ -55,7 +55,7 @@ export async function hello(email, name) {
     absorb(j);
     setStatus("saved");
     return j.me;
-  } catch (e) { store.me = prev; setStatus(navigator.onLine ? "error" : "offline", e.message); throw e; }
+  } catch (e) { store.me = prev; if (e.code === "bad_code") store.setCode(prevCode); setStatus(navigator.onLine ? "error" : "offline", e.message); throw e; }
 }
 
 let busy = false, again = false;
@@ -80,7 +80,7 @@ export async function sync() {
     setStatus(store.pending() ? "saving" : "saved");
     if (changed || count) store.emit("remote");
   } catch (e) {
-    setStatus(navigator.onLine ? "error" : "offline", e.message);
+    setStatus(e.code === "bad_code" ? "badcode" : navigator.onLine ? "error" : "offline", e.message);
   } finally {
     busy = false;
     if (again) { again = false; setTimeout(sync, 200); }

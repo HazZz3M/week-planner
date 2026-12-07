@@ -2,7 +2,7 @@
 // plus an outbox of changes waiting to reach the shared Google Sheet.
 import { uid, localTz, roomKey } from "./util.js";
 
-const K = { cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
+const K = { code: "wp2/code", cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
 const OLD = { events: "week-planner/events/v1", settings: "week-planner/settings/v1" };
 
 export const DEFAULT_SETTINGS = {
@@ -115,6 +115,8 @@ export const store = {
   },
 
   /* ---------- who am I ---------- */
+  code() { return read(K.code) || ""; },
+  setCode(c) { write(K.code, String(c || "").trim()); },
   setMe(me) {
     this.me = { email: lower(me.email), name: me.name || "", role: me.role || "member" };
     write(K.me, this.me);

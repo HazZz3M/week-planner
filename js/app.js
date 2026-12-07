@@ -39,20 +39,23 @@ function showLogin() {
   const old = store.events.filter(e => !e.owner).length;
   $("lNote").textContent = old ? `لقينا ${ar(old)} ميعاد محفوظين على الجهاز ده. هيتنقلوا لحسابك ويتحفظوا في الشيت.` : "";
   $("lEmail").value = store.me?.email || ""; $("lName").value = store.me?.name || "";
+  $("lCodeWrap").hidden = !api.online(); $("lCode").value = store.code();
   setTimeout(() => $("lEmail").focus(), 50);
 }
 $("loginForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const email = $("lEmail").value.trim().toLowerCase(), name = $("lName").value.trim();
+  const email = $("lEmail").value.trim().toLowerCase(), name = $("lName").value.trim(), code = $("lCode").value.trim();
   $("lErr").textContent = "";
   if (!isEmail(email)) { $("lErr").textContent = "اكتب الإيميل كامل، زي name@athareg.com"; return; }
+  if (api.online() && !code) { $("lErr").textContent = "اكتب كود المؤسسة. لو معندكش، اطلبه من منسق البرنامج."; $("lCode").focus(); return; }
   $("lGo").disabled = true; $("lGo").textContent = "بنجهّز جدولك…";
   let me = { email, name: name || email.split("@")[0], role: "member" };
   try {
-    if (api.online()) me = { ...me, ...(await api.hello(email, name)) };
+    if (api.online()) me = { ...me, ...(await api.hello(email, name, code)) };
   } catch (err) {
     $("lGo").disabled = false; $("lGo").textContent = "ادخل";
     if (err.code === "not_allowed") { $("lErr").textContent = "الإيميل ده مش من المؤسسة. استخدم إيميل الشغل."; return; }
+    if (err.code === "bad_code") { $("lErr").textContent = "الكود ده مش صح. اتأكد منه مع منسق البرنامج."; $("lCode").focus(); return; }
     // no connection: let them in; everything is kept on the device and saved later
     snack("مش قادرين نوصل للشيت دلوقتي. هنحفظ على الجهاز ونرفع أول ما النت يرجع.", { ms: 6000 });
   }
@@ -170,10 +173,13 @@ function renderPeopleFilter(ctx) {
 }
 function renderSync() {
   const { status, lastError } = api.getStatus(), pending = store.pending();
-  const t = { local: "على الجهاز ده بس", idle: "متوصل بالشيت", saving: "بيحفظ…", saved: "اتحفظ في الشيت", offline: `مفيش نت${pending ? `، ${ar(pending)} مستني` : ""}`, error: "الحفظ وقف، دوس تعيد" }[status];
+  const t = { local: "على الجهاز ده بس", idle: "متوصل بالشيت", saving: "بيحفظ…", saved: "اتحفظ في الشيت", offline: `مفيش نت${pending ? `، ${ar(pending)} مستني` : ""}`, error: "الحفظ وقف، دوس تعيد", badcode: "الكود اتغيّر" }[status];
   $("sync").dataset.s = status; $("syncText").textContent = t; $("sync").title = lastError ? `${t} (${lastError})` : t;
 }
-api.onStatus(() => renderSync());
+api.onStatus(s => {
+  if (s === "badcode" && store.me) { store.signOut(); showLogin(); $("lErr").textContent = "كود المؤسسة اتغيّر. اكتب الكود الجديد."; return; }
+  renderSync();
+});
 store.on(kind => { if (kind === "me") return; if (!drag) render(); if (kind === "remote") refreshOpenPop(); });
 
 /* ====================================================================== navigation */
