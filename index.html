@@ -2,191 +2,247 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>مخطط الأسبوع</title>
-<meta name="description" content="مخطط أسبوعي للمنتورينج والتدريب: عروض متعددة، دعوات، وربط بتقويم جوجل">
+<meta name="description" content="جدول المنتورينج والتدريب: جدولك وجدول المؤسسة، والدعوات، ومتخزن في شيت جوجل">
+<meta name="theme-color" content="#172033">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='24' rx='4' fill='%23141210'/%3E%3Crect x='7' y='12' width='8' height='5' rx='1.5' fill='%23d4d0fa'/%3E%3Crect x='17' y='19' width='8' height='5' rx='1.5' fill='%23a8e6d1'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
 </head>
 <body>
-<main class="band">
-  <header class="top">
-    <div class="titles">
-      <h1 id="title">الأسبوع</h1>
-      <p class="sub" id="subtitle"></p>
+
+<!-- ============ sign in (once per device) ============ -->
+<section id="login" class="login" hidden>
+  <form id="loginForm" class="login-card" novalidate>
+    <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h1>أهلاً بيك في مخطط الأسبوع</h1>
+    <p class="lead">اكتب إيميلك مرة واحدة على الجهاز ده، وهنفتحلك جدولك وجدول المؤسسة كله.</p>
+    <label class="fld">الإيميل<input id="lEmail" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@athareg.com" required></label>
+    <label class="fld">اسمك<input id="lName" autocomplete="name" placeholder="هيظهر للناس على المواعيد"></label>
+    <p class="note" id="lNote"></p>
+    <p class="err" id="lErr" role="alert"></p>
+    <button class="btn pri wide" id="lGo" type="submit">ادخل</button>
+    <p class="fine">مش محتاج باسورد. تقدر تغيّر الحساب في أي وقت من صورتك فوق.</p>
+  </form>
+</section>
+
+<!-- ============ app ============ -->
+<div id="app" class="app" hidden>
+  <header class="bar">
+    <div class="bar-a">
+      <button class="icon only-m" id="sideBtn" aria-label="القايمة الجانبية">☰</button>
+      <div class="scope" role="tablist" aria-label="أنهي جدول">
+        <button role="tab" data-scope="mine" aria-selected="true">جدولي</button>
+        <button role="tab" data-scope="org" aria-selected="false">المؤسسة</button>
+      </div>
+      <div class="period">
+        <button class="icon" id="prev" aria-label="اللي فات">›</button>
+        <button class="icon" id="next" aria-label="اللي جاي">‹</button>
+        <h1 id="title">—</h1>
+        <button class="chip-btn" id="today">النهارده</button>
+      </div>
     </div>
-    <div class="nav">
-      <button class="btn icon" id="prev" title="اللي فات (→)" aria-label="اللي فات">›</button>
-      <button class="btn" id="today" title="النهارده (T)">النهارده</button>
-      <button class="btn icon" id="next" title="اللي جاي (←)" aria-label="اللي جاي">‹</button>
-      <button class="btn icon" id="theme" title="فاتح / غامق" aria-label="تبديل الألوان">◐</button>
-      <button class="btn icon" id="settingsBtn" title="الإعدادات" aria-label="الإعدادات">⚙</button>
+    <div class="bar-b">
+      <div class="seg" id="views" role="tablist" aria-label="طريقة العرض"></div>
+      <label class="search"><span aria-hidden="true">⌕</span><input id="q" type="search" placeholder="دوّر…" aria-label="دوّر في المواعيد"></label>
+      <button class="sync" id="sync" title="حالة الحفظ"><i></i><span id="syncText">—</span></button>
+      <button class="btn pri" id="add">ميعاد جديد</button>
+      <button class="me" id="meBtn" aria-haspopup="menu" aria-label="حسابي"></button>
     </div>
   </header>
 
-  <nav class="views" id="views" role="tablist" aria-label="طريقة العرض"></nav>
-
-  <div class="filters">
-    <input id="q" type="search" placeholder="دوّر باسم، قاعة، أو إيميل… ( / )" aria-label="بحث">
-    <div class="types" id="typeFilter"></div>
-    <select id="roomFilter" aria-label="فلتر القاعة"><option value="">كل القاعات</option></select>
+  <div class="body">
+    <aside class="side" id="side">
+      <div class="mini" id="mini"></div>
+      <section class="blk">
+        <h2>جاي قريب</h2>
+        <div id="upNext"></div>
+      </section>
+      <section class="blk">
+        <h2>الأنواع</h2>
+        <div class="types" id="typeFilter"></div>
+      </section>
+      <section class="blk" id="peopleBlk">
+        <h2>الناس <button class="link" id="peopleAll">الكل</button></h2>
+        <div class="plist" id="peopleFilter"></div>
+      </section>
+      <section class="blk" id="alertBlk"></section>
+      <section class="blk tools-blk">
+        <button class="link" id="bulkBtn">دعوة جماعية</button>
+        <button class="link" id="undo">تراجع</button>
+        <button class="link" id="copy">انسخ الأسبوع كنص</button>
+      </section>
+    </aside>
+    <main class="main" id="main">
+      <div id="banner"></div>
+      <div id="board" class="board"></div>
+    </main>
   </div>
+  <button class="fab only-m" id="fab" aria-label="ميعاد جديد">+</button>
+</div>
 
-  <div class="board" id="board"></div>
-  <div class="summary" id="sum"></div>
-  <div class="notes" id="notes"></div>
+<div class="scrim" id="scrim" hidden></div>
+<div class="pop" id="pop" role="dialog" hidden></div>
+<div class="menu-pop" id="meMenu" role="menu" hidden></div>
 
-  <div class="tools">
-    <button class="btn pri" id="add" title="N">+ ميعاد جديد</button>
-    <button class="btn" id="undo" title="Ctrl+Z">تراجع</button>
-    <button class="btn" id="redo" title="Ctrl+Shift+Z">إعادة</button>
-    <button class="btn" id="bulkBtn" title="I">دعوة جماعية</button>
-    <button class="btn" id="copy">انسخ كنص</button>
-    <details class="menu">
-      <summary class="btn">ملفات ▾</summary>
-      <div class="menu-list">
-        <button class="btn" id="exportIcs">نزّل الأسبوع .ics</button>
-        <button class="btn" id="exportJson">نسخة احتياطية JSON</button>
-        <label class="btn file">استورد .ics أو JSON<input type="file" id="importFile" accept=".ics,.json,text/calendar,application/json" hidden></label>
-        <button class="btn" id="print">اطبع</button>
-        <button class="btn" id="resetSeed">رجّع الجدول الأصلي</button>
-      </div>
-    </details>
-  </div>
+<!-- ============ full editor (drawer) ============ -->
+<aside class="drawer" id="drawer" aria-labelledby="dTitle" hidden>
+  <form id="edForm" novalidate>
+    <header class="d-head">
+      <h2 id="dTitle">ميعاد جديد</h2>
+      <button type="button" class="icon" id="dClose" aria-label="اقفل">✕</button>
+    </header>
+    <div class="d-body">
+      <input id="fTitle" class="big" placeholder="اسم الميعاد" autocomplete="off" required>
+      <div class="typepick" id="fType" role="radiogroup" aria-label="النوع"></div>
 
-  <section class="gpanel" id="gpanel">
-    <div class="gstate"><span class="dot" id="gDot"></span><span id="gText">تقويم جوجل مش متوصل</span></div>
-    <div class="tools tight">
-      <button class="btn" id="gConnect">وصّل تقويم جوجل</button>
-      <button class="btn" id="gPush" disabled>ابعت الأسبوع لجوجل</button>
-      <button class="btn" id="gPull" disabled>اسحب من جوجل</button>
-    </div>
-  </section>
-
-  <div class="toast" id="toast" aria-live="polite"></div>
-  <p class="keys">اختصارات: <kbd>N</kbd> ميعاد جديد · <kbd>I</kbd> دعوة جماعية · <kbd>T</kbd> النهارده · <kbd>←</kbd><kbd>→</kbd> تنقل · <kbd>1</kbd>–<kbd>8</kbd> العروض · <kbd>/</kbd> بحث · <kbd>Ctrl</kbd>+<kbd>Z</kbd> تراجع</p>
-</main>
-
-<dialog id="ed" class="sheet">
-  <form id="edForm" method="dialog" novalidate>
-    <h2 id="edT">ميعاد جديد</h2>
-    <div class="f">
-      <label class="full">الاسم<input id="fTitle" required autocomplete="off"></label>
-      <label class="full">تفاصيل<input id="fSub" placeholder="التكلفة والتسعير"></label>
-      <label>القاعة<input id="fRoom" list="rooms" placeholder="قاعة ٢"></label>
-      <label>العدد<input id="fN" type="number" inputmode="numeric" min="0" step="1" placeholder="٢٥"></label>
-      <datalist id="rooms"></datalist>
-      <label>اليوم<input id="fDate" type="date" required></label>
-      <label>النوع<select id="fType"></select></label>
-      <label class="chk full"><input type="checkbox" id="fNo">الوقت مش محدد لسه</label>
-      <label>من<input id="fS" type="time" step="900"></label>
-      <label>لـ<input id="fE" type="time" step="900"></label>
-      <label class="full" id="repWrap">تكرار
-        <select id="fRep">
-          <option value="0">مرة واحدة</option>
-          <option value="2">كل أسبوع لمدة أسبوعين</option>
-          <option value="4">كل أسبوع لمدة ٤ أسابيع</option>
-          <option value="6">كل أسبوع لمدة ٦ أسابيع</option>
-          <option value="8">كل أسبوع لمدة ٨ أسابيع</option>
-        </select>
-      </label>
-      <div class="full people">
-        <span class="lbl">المدعوين</span>
-        <div class="chipsbox" id="attBox">
-          <input id="fAtt" list="contacts" placeholder="اكتب إيميل ودوس Enter — أو الصق أكتر من واحد" autocomplete="off">
+      <div class="grp">
+        <span class="lbl">إمتى</span>
+        <div class="row3">
+          <input id="fDate" type="date" aria-label="اليوم" required>
+          <input id="fS" type="time" step="900" aria-label="من">
+          <input id="fE" type="time" step="900" aria-label="لـ">
         </div>
-        <datalist id="contacts"></datalist>
-        <div class="fb" id="fbOut"></div>
+        <label class="tgl"><input type="checkbox" id="fNo"><span>الوقت لسه مش محدد</span></label>
+        <label class="fld" id="repWrap">يتكرر
+          <select id="fRep">
+            <option value="0">مرة واحدة</option><option value="2">كل أسبوع، أسبوعين</option>
+            <option value="4">كل أسبوع، ٤ أسابيع</option><option value="8">كل أسبوع، ٨ أسابيع</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="grp">
+        <span class="lbl">فين</span>
+        <div class="row2">
+          <input id="fRoom" list="rooms" placeholder="القاعة أو المكان">
+          <input id="fN" type="number" inputmode="numeric" min="0" placeholder="العدد">
+        </div>
+        <datalist id="rooms"></datalist>
+      </div>
+
+      <div class="grp">
+        <span class="lbl">المدعوين</span>
+        <div id="fPeople"></div>
+      </div>
+
+      <div class="grp">
+        <span class="lbl">تفاصيل</span>
+        <textarea id="fSub" rows="2" placeholder="مثلاً: التكلفة والتسعير"></textarea>
+      </div>
+      <p class="err" id="err" role="alert"></p>
+    </div>
+    <footer class="d-foot">
+      <button class="btn pri" type="submit" id="save">احفظ</button>
+      <button class="btn" type="button" id="saveInvite">احفظ وابعت الدعوات</button>
+      <span class="sp"></span>
+      <button class="btn ghost danger" type="button" id="delete">امسح</button>
+    </footer>
+  </form>
+</aside>
+
+<!-- ============ invite (one event or many) ============ -->
+<aside class="drawer" id="invite" aria-labelledby="iTitle" hidden>
+  <form id="invForm" novalidate>
+    <header class="d-head">
+      <h2 id="iTitle">ادعي ناس</h2>
+      <button type="button" class="icon" id="iClose" aria-label="اقفل">✕</button>
+    </header>
+    <div class="d-body">
+      <div class="grp">
+        <span class="lbl">مين</span>
+        <div id="iPeople"></div>
+      </div>
+      <div class="grp">
+        <span class="lbl">على أنهي مواعيد <span id="iCount" class="mute"></span></span>
+        <div class="row-tools">
+          <button type="button" class="chip-btn" id="iAll">الكل</button>
+          <button type="button" class="chip-btn" id="iNone">ولا حاجة</button>
+          <select id="iType" class="sm" aria-label="حسب النوع"><option value="">حسب النوع…</option></select>
+          <select id="iRange" class="sm" aria-label="الفترة"><option value="week">الأسبوع ده</option><option value="next">الأسبوع الجاي</option><option value="month">الشهر ده</option></select>
+        </div>
+        <div class="elist" id="iList"></div>
+      </div>
+      <div class="grp">
+        <span class="lbl">ابعتها إزاي</span>
+        <div class="ways" id="iWays">
+          <label><input type="radio" name="way" value="google" checked><span><b>من تقويم جوجل</b><small>كل مدعو يوصله إيميل دعوة فيه موافق / معتذر، وبنشوف ردّه هنا.</small></span></label>
+          <label><input type="radio" name="way" value="mail"><span><b>إيميل واحد</b><small>رسالة فيها كل المواعيد ولينك لكل ميعاد يضيفه لتقويمه.</small></span></label>
+          <label><input type="radio" name="way" value="ics"><span><b>ملف .ics</b><small>ملف واحد تبعته كمرفق في أي مكان.</small></span></label>
+          <label><input type="radio" name="way" value="add"><span><b>ضيفهم من غير ما تبعت</b><small>يظهروا على المواعيد ويبانوا في جدولهم هنا.</small></span></label>
+        </div>
+      </div>
+      <p class="err" id="iErr" role="alert"></p>
+    </div>
+    <footer class="d-foot">
+      <button class="btn pri" type="submit" id="iGo">ابعت</button>
+      <button class="btn" type="button" id="iCancel">إلغاء</button>
+    </footer>
+  </form>
+</aside>
+
+<!-- ============ settings ============ -->
+<aside class="drawer" id="settings" aria-labelledby="sTitle" hidden>
+  <form id="setForm" novalidate>
+    <header class="d-head"><h2 id="sTitle">الإعدادات</h2><button type="button" class="icon" id="sClose" aria-label="اقفل">✕</button></header>
+    <div class="d-body">
+      <div class="grp">
+        <span class="lbl">حسابي</span>
+        <div class="who" id="sWho"></div>
+        <label class="fld">اسمك<input id="sName" autocomplete="name"></label>
+      </div>
+      <div class="grp">
+        <span class="lbl">اليوم والأسبوع</span>
+        <div class="row2">
+          <label class="fld">اليوم بيبدأ<select id="sStart"></select></label>
+          <label class="fld">وبيخلص<select id="sEnd"></select></label>
+        </div>
+        <div class="row2">
+          <label class="fld">أول الأسبوع<select id="sWeek"><option value="6">السبت</option><option value="0">الأحد</option><option value="1">الاتنين</option></select></label>
+          <label class="fld">السحب كل<select id="sSnap"><option value="15">ربع ساعة</option><option value="30">نص ساعة</option><option value="60">ساعة</option></select></label>
+        </div>
+        <span class="lbl sm">أيام الشغل</span>
+        <div class="days" id="sDays"></div>
+        <label class="fld">المنطقة الزمنية<input id="sTz" list="tzs" dir="ltr"></label>
+        <datalist id="tzs"><option value="Africa/Cairo"><option value="Asia/Riyadh"><option value="Asia/Dubai"><option value="Europe/London"><option value="UTC"></datalist>
+      </div>
+      <div class="grp">
+        <span class="lbl">تقويم جوجل</span>
+        <div class="gline"><span class="dot" id="gDot"></span><span id="gText">مش متوصل</span></div>
+        <div class="row-tools">
+          <button type="button" class="btn" id="gConnect">وصّل</button>
+          <button type="button" class="btn" id="gPull">هات ردود المدعوين</button>
+        </div>
+        <label class="fld">إشعار المدعوين<select id="sSend"><option value="all">ابعت للكل</option><option value="externalOnly">لبرّه المؤسسة بس</option><option value="none">من غير إشعار</option></select></label>
+      </div>
+      <div class="grp">
+        <span class="lbl">البيانات</span>
+        <p class="mute" id="sData"></p>
+        <div class="row-tools">
+          <a class="btn" id="sSheet" target="_blank" rel="noopener" hidden>افتح الشيت</a>
+          <button type="button" class="btn" id="exportIcs">نزّل .ics</button>
+          <button type="button" class="btn" id="exportJson">نسخة احتياطية</button>
+          <label class="btn">استورد ملف<input type="file" id="importFile" accept=".ics,.json,text/calendar,application/json" hidden></label>
+        </div>
+      </div>
+      <div class="grp">
+        <span class="lbl">الشكل</span>
+        <div class="seg sm" id="themeSeg">
+          <button type="button" data-theme="auto">زي الجهاز</button><button type="button" data-theme="light">فاتح</button><button type="button" data-theme="dark">غامق</button>
+        </div>
       </div>
     </div>
-    <div class="err" id="err"></div>
-
-    <div class="invite" id="inviteBox">
-      <span class="lbl">ابعت الدعوة</span>
-      <div class="tools tight">
-        <button class="btn" type="button" id="invG" title="يفتح صفحة حدث جديد في تقويم جوجل بكل البيانات والمدعوين">افتح في تقويم جوجل</button>
-        <button class="btn" type="button" id="invO">Outlook</button>
-        <button class="btn" type="button" id="invIcs">دعوة .ics</button>
-        <button class="btn" type="button" id="invMail">إيميل</button>
-        <button class="btn" type="button" id="invApi" title="يحفظ في تقويمك ويبعت دعوة لكل مدعو من جوجل">ابعت من تقويم جوجل</button>
-        <button class="btn" type="button" id="fbBtn" title="يشوف مين فاضي في الوقت ده">مين فاضي؟</button>
-      </div>
-      <p class="hint" id="syncHint"></p>
-    </div>
-
-    <label class="chk" id="gDelWrap"><input type="checkbox" id="gDel">امسحه من تقويم جوجل كمان (هيوصل إلغاء للمدعوين)</label>
-    <div class="tools" style="margin-bottom:0">
-      <button class="btn pri" type="submit" id="save">حفظ</button>
-      <button class="btn" type="button" id="cancel">إلغاء</button>
-      <button class="btn" type="button" id="dup">نسخة</button>
-      <button class="btn del" type="button" id="delete">مسح</button>
-    </div>
+    <footer class="d-foot">
+      <button class="btn pri" type="submit">احفظ</button>
+      <button class="btn" type="button" id="sCancel">إلغاء</button>
+    </footer>
   </form>
-</dialog>
+</aside>
 
-<dialog id="bulk" class="sheet">
-  <form id="bulkForm" method="dialog" novalidate>
-    <h2>دعوة جماعية</h2>
-    <p class="hint" style="margin:-6px 0 12px">اكتب المدعوين مرة واحدة، وعلّم على المواعيد اللي عايزهم فيها، وابعت للكل في خطوة واحدة.</p>
-    <span class="lbl">المدعوين</span>
-    <div class="chipsbox" id="bAttBox">
-      <input id="bAtt" list="contacts" placeholder="اكتب إيميل ودوس Enter، أو الصق أكتر من واحد" autocomplete="off">
-    </div>
-    <div class="bhead">
-      <span class="lbl">المواعيد <span id="bCount"></span></span>
-      <div class="tools tight">
-        <button type="button" class="btn sm" id="bAll">الكل</button>
-        <button type="button" class="btn sm" id="bNone">ولا حاجة</button>
-        <select id="bType" aria-label="علّم حسب النوع" class="sm"><option value="">علّم حسب النوع…</option></select>
-        <label class="chk sm"><input type="checkbox" id="bMonth">الشهر كله</label>
-      </div>
-    </div>
-    <div class="blist" id="bList"></div>
-    <span class="lbl" style="margin-top:12px">طريقة الإرسال</span>
-    <div class="bways">
-      <label class="bway"><input type="radio" name="bWay" value="google" checked><span><b>من تقويم جوجل</b><small>يضيفهم لكل ميعاد، وجوجل يبعت دعوة لكل واحد فيها موافق / معتذر. محتاج تكون واصل جوجل.</small></span></label>
-      <label class="bway"><input type="radio" name="bWay" value="ics"><span><b>ملف دعوة واحد .ics</b><small>ملف واحد فيه كل المواعيد. ابعته كمرفق، ولما يفتحه تتضاف كلها لتقويمه.</small></span></label>
-      <label class="bway"><input type="radio" name="bWay" value="mail"><span><b>إيميل واحد</b><small>رسالة فيها كل المواعيد، وجنب كل ميعاد لينك يضيفه لتقويم جوجل.</small></span></label>
-      <label class="bway"><input type="radio" name="bWay" value="add"><span><b>ضيفهم بس</b><small>يتضافوا للمواعيد هنا من غير ما حاجة تتبعت دلوقتي.</small></span></label>
-    </div>
-    <div class="err" id="bErr"></div>
-    <div class="tools" style="margin-bottom:0">
-      <button class="btn pri" type="submit" id="bGo">ابعت</button>
-      <button class="btn" type="button" id="bCancel">إلغاء</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="settings" class="sheet">
-  <form id="setForm" method="dialog">
-    <h2>الإعدادات</h2>
-    <div class="f">
-      <label>اليوم بيبدأ<input id="sStart" type="number" min="0" max="23"></label>
-      <label>واليوم بيخلص<input id="sEnd" type="number" min="1" max="24"></label>
-      <label>الأسبوع بيبدأ<select id="sWeek"><option value="6">السبت</option><option value="0">الأحد</option><option value="1">الاتنين</option></select></label>
-      <label>دقة السحب<select id="sSnap"><option value="15">١٥ دقيقة</option><option value="30">نص ساعة</option><option value="60">ساعة</option></select></label>
-      <div class="full"><span class="lbl">أيام الشغل</span><div class="days" id="sDays"></div></div>
-      <label class="full">المنطقة الزمنية<input id="sTz" list="tzs"></label>
-      <datalist id="tzs"><option value="Africa/Cairo"><option value="Asia/Riyadh"><option value="Asia/Dubai"><option value="Europe/London"><option value="UTC"></datalist>
-      <label class="full">إيميلك (المنظِّم في ملفات الدعوة)<input id="sOrg" type="email" placeholder="you@example.com"></label>
-    </div>
-    <h3>تقويم جوجل</h3>
-    <div class="f">
-      <label class="full">Google OAuth Client ID<input id="sCid" placeholder="xxxx.apps.googleusercontent.com" dir="ltr"></label>
-      <label>التقويم<input id="sCal" placeholder="primary" dir="ltr"></label>
-      <label>إشعار المدعوين<select id="sSend"><option value="all">ابعت للكل</option><option value="externalOnly">برّه المؤسسة بس</option><option value="none">من غير إشعار</option></select></label>
-    </div>
-    <p class="hint">الـ Client ID بتعمله مرة واحدة من Google Cloud Console. الخطوات في ملف README في الريبو. لازم الصفحة تكون شغالة من عنوان https (زي GitHub Pages) أو localhost.</p>
-    <div class="tools" style="margin-bottom:0">
-      <button class="btn pri" type="submit" value="ok">حفظ</button>
-      <button class="btn" type="button" id="setCancel">إلغاء</button>
-      <button class="btn del" type="button" id="wipe">امسح كل البيانات</button>
-    </div>
-  </form>
-</dialog>
+<div class="snack" id="snack" role="status" aria-live="polite"></div>
 
 <script type="module" src="js/app.js"></script>
 </body>

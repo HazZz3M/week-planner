@@ -96,3 +96,14 @@ export function download(name, text, type = "text/plain") {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/* ---------- people look ---------- */
+const PCOLORS = ["#5b4bdb", "#0e8f7e", "#c2410c", "#0369a1", "#a21caf", "#4d7c0f", "#b45309", "#be123c", "#0f766e", "#6d28d9"];
+export function colorFor(email) { let h = 0; for (const c of String(email || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PCOLORS[h % PCOLORS.length]; }
+export function initials(p) {
+  const n = (p?.name || "").trim();
+  if (n) { const w = n.split(/\s+/); return (w[0][0] + (w[1]?.[0] || "")).toUpperCase(); }
+  return (p?.email || "?")[0].toUpperCase();
+}
+export const avatar = (p, cls = "") => `<span class="av ${cls}" style="--c:${colorFor(p.email)}" title="${esc(p.name ? p.name + " · " + p.email : p.email)}">${esc(initials(p))}</span>`;
+export const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
