@@ -26,7 +26,7 @@ function book() {
 }
 
 const TABS = {
-  Events:   ['id', 'title', 'details', 'room', 'count', 'date', 'start', 'end', 'type', 'owner', 'attendees', 'who', 'gcalId', 'gcalOwner', 'createdAt', 'updatedAt', 'updatedBy', 'deleted', 'serverAt', 'series'],
+  Events:   ['id', 'title', 'details', 'room', 'count', 'date', 'start', 'end', 'type', 'owner', 'attendees', 'who', 'gcalId', 'gcalOwner', 'createdAt', 'updatedAt', 'updatedBy', 'deleted', 'serverAt', 'series', 'scope'],
   Members:  ['email', 'name', 'role', 'color', 'createdAt', 'lastSeen', 'updatedAt', 'serverAt'],
   Contacts: ['email', 'name', 'invitedCount', 'lastInvitedAt', 'addedBy', 'updatedAt', 'serverAt'],
   Groups:   ['id', 'name', 'emails', 'owner', 'updatedAt', 'deleted', 'serverAt'],
@@ -107,7 +107,7 @@ function allowed(email) {
   return list.split(',').map(s => s.trim().toLowerCase()).filter(Boolean).indexOf(dom) >= 0;
 }
 
-const SCHEMA = '2'; // bump when TABS change so the header rows get rewritten
+const SCHEMA = '3'; // bump when TABS change so the header rows get rewritten
 function ensureSetup() {
   const p = PropertiesService.getScriptProperties();
   if (p.getProperty('SETUP_V') === SCHEMA) return;
@@ -129,51 +129,96 @@ function hello(email, req) {
   row.updatedAt = now;
   writeRows('Members', [row], now);
   if (!mine) log(email, 'join', email, row.name);
-  return Object.assign({ ok: true, me: clean('Members', row) }, pull(email, 0));
+  return Object.assign(pull(email, 0), { ok: true, me: clean('Members', row) });
 }
 
-/** Everything that changed on the server after `since` (server clock). */
+/* Permissions
+ *  - scope "private": only its owner can see it (never sent to anyone else) or change it.
+ *  - scope "org" (or empty, for older rows): everyone sees it; only admins create, change,
+ *    delete or send invitations. An invited member may change nothing but their own reply.
+ *  - Types are org-wide: admins only. Members: you can rename yourself; only admins change roles.
+ */
+function roleOf(email) { const m = readTab('Members').rows.find(r => r.email === email); return m ? m.role : ''; }
+const isPrivate = r => r && r.scope === 'private';
+const canSee = (r, email) => !isPrivate(r) || r.owner === email;
+
+/** Everything that changed on the server after `since` (server clock) that this person may see. */
 function pull(email, since) {
-  const res = { ok: true, serverTime: Date.now() };
+  const res = { ok: true, serverTime: Date.now(), role: roleOf(email) };
   ['Events', 'Members', 'Contacts', 'Groups', 'Types'].forEach(t => {
-    res[t.toLowerCase()] = readTab(t).rows.filter(r => !since || (+r.serverAt || 0) > since).map(r => clean(t, r));
+    res[t.toLowerCase()] = readTab(t).rows
+      .filter(r => !since || (+r.serverAt || 0) > since)
+      .filter(r => t !== 'Events' || canSee(r, email))
+      .map(r => clean(t, r));
   });
   return res;
 }
 
+/** True when `item` differs from `old` only in this person's own reply status. */
+function onlyOwnReply(old, item, email) {
+  const F = ['title', 'details', 'room', 'count', 'date', 'start', 'end', 'type', 'series', 'owner'];
+  const strip = r => JSON.stringify(F.map(c => r[c] == null ? '' : String(r[c])).concat([r.scope === 'private' ? 'p' : 'o', r.deleted === true || String(r.deleted).toUpperCase() === 'TRUE' ? '1' : '0']));
+  if (strip(old) !== strip(item)) return false;
+  const a = old.attendees || [], b = item.attendees || [];
+  if (a.length !== b.length) return false;
+  return a.every((x, i) => b[i] && x.email === b[i].email && (x.email === email || (x.status || '') === (b[i].status || '')));
+}
+
 /**
  * Upsert batches. Last write wins on `updatedAt` (client clock);
- * when the server copy is newer it is sent back so the client can adopt it.
+ * when the server copy is newer — or the change isn't allowed — the server copy is sent back
+ * so the client puts it back; a new row that isn't allowed comes back in `rejected`.
  */
 function push(email, req) {
   const now = Date.now();
-  const res = { ok: true, serverTime: now, accepted: {}, newer: {} };
+  const admin = roleOf(email) === 'admin';
+  const res = { ok: true, serverTime: now, accepted: {}, newer: {}, rejected: {} };
   [['Events', req.events], ['Contacts', req.contacts], ['Groups', req.groups], ['Members', req.members], ['Types', req.types]].forEach(([tab, list]) => {
     if (!Array.isArray(list) || !list.length) return;
     const key = KEYS[tab];
     const cur = readTab(tab);
     const byKey = {};
     cur.rows.forEach(r => { byKey[r[key]] = r; });
-    const write = [], newer = [], ok = [];
+    const write = [], newer = [], ok = [], rejected = [];
+    const refuse = (old, k) => { if (old) newer.push(clean(tab, old)); else rejected.push(k); };
     list.forEach(item => {
       if (!item || !item[key]) return;
-      if (tab === 'Members' && String(item.email).toLowerCase() !== email) return; // you can only edit yourself
-      const old = byKey[item[key]];
-      if (old && (+old.updatedAt || 0) > (+item.updatedAt || 0)) { newer.push(clean(tab, old)); return; }
-      const row = Object.assign({}, old || {}, item);
+      const k = item[key], old = byKey[k];
+      if (old && (+old.updatedAt || 0) > (+item.updatedAt || 0)) { if (tab !== 'Events' || canSee(old, email)) newer.push(clean(tab, old)); return; }
+      let row = Object.assign({}, old || {}, item);
+
       if (tab === 'Events') {
+        if (old && !canSee(old, email)) return;                       // someone else's private event: not yours to touch
+        const wasPrivate = isPrivate(old), nowPrivate = old ? wasPrivate : item.scope === 'private';
+        if (old && wasPrivate !== (item.scope === 'private') && !(admin && old.owner === email)) { refuse(old, k); return; }
+        if (nowPrivate) {
+          if (old && old.owner !== email) { refuse(old, k); return; }
+          row.owner = email; row.scope = 'private';
+        } else if (!admin) {
+          if (old && onlyOwnReply(old, item, email)) {
+            row = Object.assign({}, old, { attendees: (old.attendees || []).map(a => a.email === email ? Object.assign({}, a, { status: (item.attendees.find(b => b.email === email) || {}).status || a.status }) : a), updatedAt: item.updatedAt });
+          } else { refuse(old, k); return; }
+        } else row.scope = 'org';
         if (!old) row.createdAt = row.createdAt || now;
         row.owner = (old && old.owner) || row.owner || email;
         row.updatedBy = email;
         row.who = (row.attendees || []).map(a => (a.name ? a.name + ' <' + a.email + '>' : a.email) + statusMark(a.status)).join(', ');
       }
-      write.push(row); ok.push(item[key]);
-      byKey[item[key]] = row;
+      if (tab === 'Types' && !admin) { refuse(old, k); return; }
+      if (tab === 'Members') {
+        if (String(item.email).toLowerCase() !== email && !admin) return;
+        if (!admin) row.role = old ? old.role : 'member';
+        if (old && old.role === 'admin' && row.role !== 'admin' && !cur.rows.some(r => r.role === 'admin' && r.email !== old.email)) row.role = 'admin'; // keep at least one admin
+        row.email = old ? old.email : String(item.email).toLowerCase();
+      }
+      write.push(row); ok.push(k);
+      byKey[k] = row;
     });
     writeRows(tab, write, now, cur);
     res.accepted[tab.toLowerCase()] = ok;
     res.newer[tab.toLowerCase()] = newer;
-    if (tab === 'Events' && write.length) log(email, 'events', write.length + '', write.map(r => (r.deleted ? '✕ ' : '') + r.title).slice(0, 5).join(' | '));
+    res.rejected[tab.toLowerCase()] = rejected;
+    if (tab === 'Events' && write.length) log(email, 'events', write.length + '', write.map(r => (r.deleted ? '✕ ' : '') + (isPrivate(r) ? '[خاص] ' : r.title)).slice(0, 5).join(' | '));
   });
   return res;
 }
@@ -294,7 +339,8 @@ function invite(email, req) {
   const ids = Array.isArray(req.eventIds) ? req.eventIds : [];
   const people = (Array.isArray(req.people) ? req.people : []).map(p => ({ email: String(p.email || '').trim().toLowerCase(), name: String(p.name || '') })).filter(p => /@/.test(p.email));
   if (!ids.length || !people.length) return { ok: false, error: 'nothing_to_send' };
-  const events = readTab('Events').rows.filter(r => ids.indexOf(r.id) >= 0 && !r.deleted)
+  if (roleOf(email) !== 'admin') return { ok: false, error: 'not_admin' };
+  const events = readTab('Events').rows.filter(r => ids.indexOf(r.id) >= 0 && !r.deleted && !isPrivate(r))
     .sort((a, b) => (a.date + (a.start || '99')).localeCompare(b.date + (b.start || '99')));
   if (!events.length) return { ok: false, error: 'events_not_saved_yet' };
   loadTypes();

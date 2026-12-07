@@ -1,14 +1,14 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
   isoRange, dow, fromISO, utcToZoned, validTz, uid, TYPES, TYPE_PALETTE, typeName, typeColor, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js?v=202612071207";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071207";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071207";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071207";
-import * as gcal from "./gcal.js?v=202612071207";
-import * as api from "./api.js?v=202612071207";
-import { createPicker } from "./picker.js?v=202612071207";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071207";
+} from "./util.js?v=202612071213";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071213";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071213";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071213";
+import * as gcal from "./gcal.js?v=202612071213";
+import * as api from "./api.js?v=202612071213";
+import { createPicker } from "./picker.js?v=202612071213";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071213";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
@@ -105,9 +105,11 @@ const weekDays = () => isoRange(weekStart(ui.focus, S().weekStartDow), 7);
 const ownedByMe = e => e.owner === store.me?.email;
 const invitedMe = e => !ownedByMe(e) && e.attendees.some(a => a.email === store.me?.email);
 const myStatus = e => e.attendees.find(a => a.email === store.me?.email)?.status || "needsAction";
+const admin = () => store.isAdmin();
+const newScope = () => admin() && S().scope === "org" ? "org" : "private";
 function scoped() {
   const all = store.live();
-  if (S().scope !== "mine") return all;
+  if (S().scope !== "mine") return all.filter(e => e.scope !== "private");
   const f = S().mineFilter || "all";
   return all.filter(e => f === "owned" ? ownedByMe(e) : f === "invited" ? invitedMe(e) : ownedByMe(e) || invitedMe(e));
 }
@@ -159,6 +161,8 @@ function render() {
   const cl = ctx.clashes.list.filter(c => wd.includes(c.date));
   $("alertBlk").innerHTML = cl.length ? `<div class="alert"><b>${ar(cl.length)} ${cl.length === 1 ? "تعارض" : "تعارضات"} الأسبوع ده</b><span>${esc(cl[0].x.title)} و${esc(cl[0].y.title)}، ${dayName(cl[0].date)}</span><button class="link" id="seeClash">شوفهم</button></div>` : "";
   $("undo").disabled = !store.past.length;
+  $("bulkBtn").hidden = !admin();
+  $("editTypes") && ($("editTypes").hidden = !admin());
 
   // banner
   const b = [];
@@ -192,14 +196,20 @@ function renderPeopleFilter(ctx) {
 }
 function renderSync() {
   const { status, lastError } = api.getStatus(), pending = store.pending();
-  const t = { local: "على الجهاز ده بس", idle: "متوصل بالشيت", saving: "بيحفظ…", saved: "اتحفظ في الشيت", offline: `مفيش نت${pending ? `، ${ar(pending)} مستني` : ""}`, error: "الحفظ وقف، دوس تعيد", badcode: "الكود اتغيّر" }[status];
-  $("sync").dataset.s = status; $("syncText").textContent = t; $("sync").title = lastError ? `${t} (${lastError})` : t;
+  const t = { local: "على الجهاز ده بس", idle: "", saving: "", saved: "", offline: `مفيش نت${pending ? `، ${ar(pending)} مستني` : ""}`, error: "الحفظ وقف، دوس تعيد", badcode: "الكود اتغيّر" }[status];
+  const tip = { idle: "متوصل بالشيت", saving: "بيحفظ…", saved: "كله متحفظ في الشيت" }[status] || t;
+  $("sync").dataset.s = status; $("syncText").textContent = t; $("sync").title = lastError ? `${tip} (${lastError})` : tip;
+  $("sync").setAttribute("aria-label", tip);
 }
 api.onStatus(s => {
   if (s === "badcode" && store.me) { store.signOut(); showLogin(); $("lErr").textContent = "كود المؤسسة اتغيّر. اكتب الكود الجديد."; return; }
   renderSync();
 });
-store.on(kind => { if (kind === "me") return; if (!drag) render(); if (kind === "remote") refreshOpenPop(); });
+store.on(kind => {
+  if (kind === "me") return;
+  if (kind === "refused") snack("التعديل ده مش متاح ليك: مواعيد المؤسسة الأدمن بس اللي يعدّلها. رجّعناه زي ما كان.", { ms: 6000 });
+  if (!drag) render(); if (kind === "remote" || kind === "refused") refreshOpenPop();
+});
 
 /* ====================================================================== navigation */
 function shift(n) {
@@ -269,6 +279,7 @@ function quickCreate(preset, anchor) {
   showPop(`<form class="qc" id="qcForm"><button type="button" class="icon x" data-close aria-label="اقفل">✕</button>
     <input class="big" id="qcTitle" placeholder="اسم الميعاد" autocomplete="off" aria-label="اسم الميعاد">
     <p class="when">${when}</p>
+    <p class="scope-note">${newScope() === "private" ? "🔒 ميعاد خاص بيك، محدش هيشوفه غيرك" : "للمؤسسة كلها"}</p>
     <div class="tags" role="radiogroup">${TYPE_KEYS.map(k => `<button type="button" role="radio" class="tag" style="--c:${typeColor(k)}" data-qtype="${esc(k)}" aria-checked="${k === p.type}">${esc(typeName(k))}</button>`).join("")}</div>
     <div class="pop-acts" style="border:0;padding-top:4px"><button class="btn pri" type="submit">احفظ</button><button class="btn" type="button" data-more>تفاصيل ومدعوين</button></div></form>`, anchor, { kind: "quick", preset: p });
   const f = $("qcForm");
@@ -276,13 +287,13 @@ function quickCreate(preset, anchor) {
   f.addEventListener("click", e => {
     const t = e.target.closest("[data-qtype]"); if (t) { p.type = t.dataset.qtype; f.querySelectorAll("[data-qtype]").forEach(b => b.setAttribute("aria-checked", b === t)); }
     if (e.target.closest("[data-close]")) closePop();
-    if (e.target.closest("[data-more]")) { const title = $("qcTitle").value.trim(); closePop(); openEditor(null, { ...p, title }); }
+    if (e.target.closest("[data-more]")) { const title = $("qcTitle").value.trim(); closePop(); openEditor(null, { ...p, title, scope: newScope() }); }
   });
   f.addEventListener("submit", e => {
     e.preventDefault();
     const title = $("qcTitle").value.trim(); if (!title) { $("qcTitle").focus(); return; }
-    const ev = store.add({ ...p, title }); closePop();
-    snack(`اتضاف «${title}»`, { action: { label: "ادعي ناس", fn: () => openInvite({ ids: [ev.id] }) } });
+    const ev = store.add({ ...p, title, scope: newScope() }); closePop();
+    snack(`اتضاف «${title}»`, ev.scope === "org" ? { action: { label: "ادعي ناس", fn: () => openInvite({ ids: [ev.id] }) } } : { action: undoAction });
   });
 }
 
@@ -305,14 +316,17 @@ function openDetails(id, anchor, keep = false) {
       ${clash.length ? `<div class="pop-row" style="color:var(--clash)"><span>!</span><span>متداخل مع ${clash.map(t => "«" + esc(t) + "»").join(" و")}</span></div>` : ""}
       ${e.attendees.length ? `<div class="pop-row"><span>☺</span><div class="pop-ppl">${e.attendees.map(x => ({ ...x, name: x.name || store.nameOf(x.email) })).map(a => `<div class="p">${avatar(a, "xs")}<span>${esc(personLabel(a))}</span><small class="${a.status}">${st[a.status] || st.needsAction}</small></div>`).join("")}</div></div>` : ""}
       ${e.series ? `<div class="pop-row"><span>↻</span><span class="mute">بيتكرر (${ar(store.live().filter(x => x.series === e.series).length)} مواعيد)</span></div>` : ""}
+      ${e.scope === "private" ? `<div class="pop-row"><span>🔒</span><span class="mute">خاص بيك، محدش يشوفه غيرك</span></div>` : ""}
       ${e.gcalId ? `<div class="pop-row"><span>✓</span><span class="mute">على تقويم جوجل${e.gcalOwner && e.gcalOwner !== store.me.email ? " بتاع " + esc(store.nameOf(e.gcalOwner) || e.gcalOwner) : ""}</span></div>` : ""}
     </div>
     ${invitedMe(e) ? `<div class="reply"><span>ردّك:</span>${[["accepted", "هحضر"], ["tentative", "يمكن"], ["declined", "مش هقدر"]].map(([k, t]) => `<button type="button" class="chip-btn" data-rsvp="${k}" aria-pressed="${myStatus(e) === k}">${t}</button>`).join("")}</div>` : ""}
-    <div class="pop-acts">
-      <button class="btn pri" data-act="invite">${e.attendees.length ? "المدعوين" : "ادعي ناس"}</button>
-      <button class="btn" data-act="edit">تعديل</button>
+    <div class="pop-acts">${store.canEdit(e) ? `
+      ${e.scope === "org" ? `<button class="btn pri" data-act="invite">${e.attendees.length ? "المدعوين" : "ادعي ناس"}</button>` : ""}
+      <button class="btn${e.scope === "org" ? "" : " pri"}" data-act="edit">تعديل</button>
       <button class="btn" data-act="dup">نسخة</button>
-      <button class="btn ghost danger" data-act="del">امسح</button>
+      <button class="btn ghost danger" data-act="del">امسح</button>` : `
+      <button class="btn" data-act="dup">انسخه لجدولي</button>
+      <span class="mute" style="font-size:12px;align-self:center">مواعيد المؤسسة بيعدّلها الأدمن بس.</span>`}
     </div>
     ${canSend ? "" : `<p class="mute" style="font-size:12px;margin:8px 0 0">الدعوات بتاعته اتبعتت من تقويم ${esc(store.nameOf(e.gcalOwner) || e.gcalOwner)}، فهو اللي يقدر يبعت تحديث من جوجل.</p>`}`, anchor, { kind: "details", id, anchor });
   $("pop").onclick = ev => {
@@ -325,9 +339,14 @@ function openDetails(id, anchor, keep = false) {
       return openDetails(id, popState?.anchor, true);
     }
     const a = ev.target.closest("[data-act]")?.dataset.act; if (!a) return;
-    if (a === "edit") { closePop(); openEditor(id); }
-    if (a === "invite") { closePop(); openInvite({ ids: [id], people: e.attendees }); }
-    if (a === "dup") { const c = store.add({ ...e, id: undefined, gcalId: "", gcalOwner: "", owner: store.me.email, attendees: e.attendees.map(x => ({ ...x, status: "needsAction" })) }); closePop(); snack("اتعملت نسخة", { action: { label: "عدّلها", fn: () => openEditor(c.id) } }); }
+    if (a === "edit" && store.canEdit(e)) { closePop(); openEditor(id); }
+    if (a === "invite" && admin()) { closePop(); openInvite({ ids: [id], people: e.attendees }); }
+    if (a === "dup") {
+      const keepOrg = admin() && e.scope === "org";
+      const c = store.add({ ...e, id: undefined, series: "", gcalId: "", gcalOwner: "", owner: store.me.email, scope: keepOrg ? "org" : "private", attendees: keepOrg ? e.attendees.map(x => ({ ...x, status: "needsAction" })) : [] });
+      closePop(); snack(keepOrg ? "اتعملت نسخة" : "اتنسخ في جدولك (خاص بيك)", { action: { label: "عدّلها", fn: () => openEditor(c.id) } });
+    }
+    if (!store.canEdit(e) && ["del", "del1", "delnext", "delall"].includes(a)) return;
     if (a === "del") {
       const rest = e.series ? store.live().filter(x => x.series === e.series && x.id !== e.id) : [];
       if (!rest.length) return removeEvent(e);
@@ -370,7 +389,7 @@ board.addEventListener("pointerdown", p => {
   const col = p.target.closest(".col");
   if (evEl) {
     const e = store.get(evEl.dataset.id); if (!e) return;
-    drag = { mode: evEl.classList.contains("pill") ? "pill" : p.target.dataset.rz ? "resize" : "move", e, el: evEl, col, x0: p.clientX, y0: p.clientY, pid: p.pointerId, moved: false };
+    drag = { mode: !store.canEdit(e) ? "view" : evEl.classList.contains("pill") ? "pill" : p.target.dataset.rz ? "resize" : "move", e, el: evEl, col, x0: p.clientX, y0: p.clientY, pid: p.pointerId, moved: false };
     try { evEl.setPointerCapture(p.pointerId); } catch { /* ignore */ }
   } else if (col && p.pointerType === "mouse") {
     const h = floorH(hourAtY(col, p.clientY));
@@ -380,6 +399,7 @@ board.addEventListener("pointerdown", p => {
 addEventListener("pointermove", p => {
   const D = drag; if (!D || p.pointerId !== D.pid) return;
   const dx = p.clientX - D.x0, dy = p.clientY - D.y0;
+  if (D.mode === "view") return; // read-only: a click opens it, dragging does nothing
   if (!D.moved && Math.hypot(dx, dy) < 6) return;
   p.preventDefault();
   const { startHour: A, endHour: B } = S(), H = hourH(), q = S().snapMinutes / 60;
@@ -529,11 +549,26 @@ $("fRepOn").onchange = () => {
 ["fRepDays", "fRepEvery", "fRepUntil"].forEach(id => $(id).addEventListener("change", syncRep));
 $("fDate").addEventListener("change", syncRep);
 
+let fScope = "private";
+$("fScopeWrap").addEventListener("click", e => {
+  const b = e.target.closest("[data-fscope]"); if (!b) return;
+  fScope = b.dataset.fscope;
+  $("fScopeWrap").querySelectorAll("[data-fscope]").forEach(x => x.setAttribute("aria-pressed", x === b));
+  $("fPeopleGrp").hidden = fScope === "private"; $("saveInvite").hidden = fScope === "private"; $("privNote").hidden = fScope !== "private";
+  $("dTitle").textContent = fScope === "private" ? "ميعاد خاص بيك" : "ميعاد للمؤسسة";
+});
 function openEditor(id, preset = {}) {
   const e = id ? store.get(id) : null;
   edId = e?.id || null;
   const v = e || { title: preset.title || "", details: "", room: "", count: null, date: preset.date || ui.focus, type: preset.type || TYPE_KEYS[0], start: preset.start === undefined ? 9 : preset.start, end: preset.end ?? ((preset.start ?? 9) + 1), attendees: preset.attendees || [] };
-  $("dTitle").textContent = e ? "تعديل الميعاد" : "ميعاد جديد";
+  if (e && !store.canEdit(e)) { openDetails(e.id); return; }
+  fScope = e ? e.scope : (preset.scope || newScope());
+  $("dTitle").textContent = e ? "تعديل الميعاد" : fScope === "private" ? "ميعاد خاص بيك" : "ميعاد للمؤسسة";
+  $("fScopeWrap").hidden = !admin() || !!e;
+  $("fScopeWrap").querySelectorAll("[data-fscope]").forEach(b => b.setAttribute("aria-pressed", b.dataset.fscope === fScope));
+  $("fPeopleGrp").hidden = fScope === "private";
+  $("saveInvite").hidden = fScope === "private" || !admin();
+  $("privNote").hidden = fScope !== "private";
   $("fTitle").value = v.title; $("fSub").value = v.details; $("fRoom").value = v.room; $("fN").value = v.count ?? "";
   $("fDate").value = v.date; setType(v.type);
   $("fNo").checked = v.start == null; $("fS").value = hm(v.start ?? 9); $("fE").value = hm(v.end ?? 10); syncNo();
@@ -554,7 +589,7 @@ function readForm() {
   if (!no && (a == null || b == null)) return { error: "حدد وقت البداية والنهاية", focus: "fS" };
   if (!no && b <= a) return { error: "وقت النهاية لازم يكون بعد البداية", focus: "fE" };
   if (nv !== "" && (!(+nv >= 0) || !Number.isInteger(+nv))) return { error: "العدد لازم يكون رقم صحيح", focus: "fN" };
-  return { title, details: $("fSub").value.trim(), room: $("fRoom").value.trim(), count: nv === "" ? null : +nv, date: $("fDate").value, type: fType, start: no ? null : a, end: no ? null : b, attendees: fPicker.get() };
+  return { title, details: $("fSub").value.trim(), room: $("fRoom").value.trim(), count: nv === "" ? null : +nv, date: $("fDate").value, type: fType, start: no ? null : a, end: no ? null : b, attendees: fScope === "private" ? [] : fPicker.get(), scope: fScope };
 }
 function saveForm() {
   const f = readForm();
@@ -596,12 +631,13 @@ const iPicker = createPicker($("iPeople"), { onChange: () => renderInvite() });
 let iSel = new Set();
 const drawITypes = () => { $("iType").innerHTML = `<option value="">حسب النوع…</option>` + TYPE_KEYS.map(k => `<option value="${esc(k)}">${esc(typeName(k))} بس</option>`).join(""); };
 function invitePool() {
-  const r = $("iRange").value, base = store.live().filter(e => (S().scope === "mine" ? store.isMine(e) : true));
+  const r = $("iRange").value, base = store.live().filter(e => e.scope === "org" && (S().scope === "mine" ? store.isMine(e) : true));
   if (r === "month") return base.filter(e => e.date.slice(0, 7) === ui.focus.slice(0, 7));
   const from = r === "next" ? addDays(weekDays()[0], 7) : weekDays()[0];
   return base.filter(e => e.date >= from && e.date < addDays(from, 7));
 }
 function openInvite({ ids = [], people = [] } = {}) {
+  if (!admin()) { snack("الدعوات على مواعيد المؤسسة للأدمن بس."); return; }
   iPicker.set(people); drawITypes();
   const first = ids.length ? store.get(ids[0]) : null;
   $("iRange").value = first && first.date.slice(0, 7) !== weekDays()[0].slice(0, 7) && !weekDays().includes(first.date) ? "month" : "week";
@@ -767,6 +803,8 @@ $("sAddType").onclick = () => {
 function openSettings(section) {
   const s = S();
   tDraft = store.typeList().map(t => ({ key: t.key, name: t.name, color: t.color })); drawTypesEditor();
+  $("sTypesGrp").hidden = !admin();
+  drawMembers();
   if (section === "types") setTimeout(() => $("sTypesGrp").scrollIntoView({ block: "start" }), 50);
   $("sWho").innerHTML = `${avatar(store.me, "lg")}<span><b>${esc(store.me.name || "")}</b><small>${esc(store.me.email)}</small></span><span style="flex:1"></span><button type="button" class="btn" id="switchAcc">غيّر الحساب</button>`;
   $("sName").value = store.me.name || "";
@@ -778,6 +816,18 @@ function openSettings(section) {
   renderGoogle(); openDrawer("settings");
 }
 $("sClose").onclick = $("sCancel").onclick = () => closeDrawer("settings");
+let roleDraft = {};
+function drawMembers() {
+  roleDraft = {};
+  const me = store.me.email;
+  $("sRole").textContent = admin() ? "انت أدمن: تقدر تعمل وتعدّل مواعيد المؤسسة وتبعت دعوات." : "انت عضو: بتشوف مواعيد المؤسسة وترد على دعواتك، وتعمل مواعيدك الخاصة في «جدولي». مواعيد المؤسسة بيعدّلها الأدمن بس.";
+  $("sMembers").hidden = $("sMembersLbl").hidden = !admin();
+  if (!admin()) return;
+  $("sMembers").innerHTML = store.members.slice().sort((a, b) => (b.role === "admin") - (a.role === "admin") || (a.name || a.email).localeCompare(b.name || b.email, "ar")).map(m => `
+    <div class="mrow">${avatar(m, "xs")}<span class="nm">${esc(m.name || m.email)}${m.email === me ? ' <span class="mute">(انت)</span>' : ""}<small>${esc(m.email)}</small></span>
+      <select data-role="${esc(m.email)}" class="sm" aria-label="صلاحية ${esc(m.name || m.email)}"><option value="member"${m.role !== "admin" ? " selected" : ""}>عضو</option><option value="admin"${m.role === "admin" ? " selected" : ""}>أدمن</option></select></div>`).join("");
+}
+$("sMembers").addEventListener("change", e => { const s = e.target.closest("[data-role]"); if (s) roleDraft[s.dataset.role] = s.value; });
 $("themeSeg").onclick = e => { const b = e.target.closest("[data-theme]"); if (!b) return; store.saveSettings({ theme: b.dataset.theme }); applyTheme(); $("themeSeg").querySelectorAll("[data-theme]").forEach(x => x.setAttribute("aria-pressed", x === b)); };
 $("setForm").addEventListener("submit", x => {
   x.preventDefault();
@@ -787,7 +837,14 @@ $("setForm").addEventListener("submit", x => {
   const days = [...$("sDays").querySelectorAll("input:checked")].map(i => +i.value);
   store.saveSettings({ startHour: a, endHour: b, weekStartDow: +$("sWeek").value, snapMinutes: +$("sSnap").value, tz, sendUpdates: $("sSend").value, workDays: days.length ? days : [6, 0, 1, 2, 3, 4] });
   const nm = $("sName").value.trim(); if (nm && nm !== store.me.name) store.renameMe(nm);
-  const types = tDraft.filter(t => t.name.trim());
+  Object.entries(roleDraft).forEach(([email, role]) => {
+    const m = store.members.find(x => x.email === email); if (!m || m.role === role) return;
+    if (role !== "admin" && !store.members.some(x => x.email !== email && x.role === "admin")) { snack("لازم يفضل أدمن واحد على الأقل"); return; }
+    m.role = role; m.updatedAt = store.now(); store.outbox.members[email] = 1;
+    if (email === store.me.email) store.setRole(role);
+  });
+  store.persist(); if (Object.keys(roleDraft).length) store.emit("people");
+  const types = admin() ? tDraft.filter(t => t.name.trim()) : [];
   const cur = store.typeList().map(t => [t.key, t.name, t.color].join("|")).join(",");
   if (types.length && types.map(t => [t.key, t.name.trim(), t.color].join("|")).join(",") !== cur) store.saveTypes(types);
   closeDrawer("settings"); snack("اتحفظت الإعدادات"); render();
@@ -802,7 +859,7 @@ $("meBtn").onclick = e => {
   const m = $("meMenu");
   if (!m.hidden) { m.hidden = true; return; }
   m.innerHTML = `<div class="mhead">${avatar(store.me, "lg")}<span><b>${esc(store.me.name || "")}</b><small>${esc(store.me.email)}</small></span></div>
-    <button data-m="settings">الإعدادات</button>${SHEET_URL ? `<button data-m="sheet">افتح الشيت</button>` : ""}<button data-m="bulk">دعوة جماعية</button><button data-m="switch">غيّر الحساب</button>`;
+    <button data-m="settings">الإعدادات</button>${SHEET_URL ? `<button data-m="sheet">افتح الشيت</button>` : ""}${admin() ? `<button data-m="bulk">دعوة جماعية</button>` : ""}<button data-m="switch">غيّر الحساب</button>`;
   m.hidden = false;
   const r = e.currentTarget.getBoundingClientRect();
   m.style.top = (r.bottom + 6) + "px"; m.style.left = Math.max(8, r.left) + "px";

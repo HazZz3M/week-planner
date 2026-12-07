@@ -1,9 +1,9 @@
 // Talks to the Apps Script web app that stores everything in the Google Sheet.
 // Changes are written locally first, queued, and pushed in the background; other people's
 // changes are pulled every PULL_EVERY ms and whenever the tab comes back into view.
-import { API_URL, PULL_EVERY } from "./config.js?v=202612071207";
-import { store } from "./store.js?v=202612071207";
-import { hm, parseHM } from "./util.js?v=202612071207";
+import { API_URL, PULL_EVERY } from "./config.js?v=202612071213";
+import { store } from "./store.js?v=202612071213";
+import { hm, parseHM } from "./util.js?v=202612071213";
 
 export const online = () => !!API_URL;
 let status = API_URL ? "idle" : "local";   // local | idle | saving | saved | offline | error
@@ -39,6 +39,7 @@ function absorb(j) {
   if (j.contacts) n += store.merge("contacts", j.contacts);
   if (j.groups) n += store.merge("groups", j.groups);
   if (j.types) n += store.merge("types", j.types);
+  if (j.role) store.setRole(j.role);
   if (j.serverTime) store.watermark = Math.max(store.watermark, j.serverTime - 2000); // small overlap: never miss a row
   store.persist();
   return n;
@@ -75,6 +76,9 @@ export async function sync() {
       const nw = j.newer || {};
       if (nw.events?.length) store.merge("events", nw.events.map(evFromWire), { force: true });
       ["contacts", "groups", "members", "types"].forEach(k => nw[k]?.length && store.merge(k, nw[k], { force: true }));
+      const rj = j.rejected || {};
+      Object.keys(rj).forEach(k => store.dropRejected(k, rj[k]));
+      if (nw.events?.length || rj.events?.length) store.emit("refused");
     }
     const p = await call("pull", { since: store.watermark });
     const changed = absorb(p);

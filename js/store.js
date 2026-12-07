@@ -1,6 +1,6 @@
 // All app data lives here: a local cache (so the page opens instantly and works offline)
 // plus an outbox of changes waiting to reach the shared Google Sheet.
-import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes } from "./util.js?v=202612071207";
+import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes } from "./util.js?v=202612071213";
 
 const K = { code: "wp2/code", cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
 const OLD = { events: "week-planner/events/v1", settings: "week-planner/settings/v1" };
@@ -46,6 +46,7 @@ export function normalizeEvent(e) {
     end: start == null ? null : (e.end === "" || e.end == null ? start + 1 : +e.end),
     type: String(e.type || "") || TYPE_KEYS[0] || "meeting",
     series: e.series || "",
+    scope: e.scope === "private" ? "private" : "org",
     owner: lower(e.owner),
     attendees: (Array.isArray(e.attendees) ? e.attendees : []).map(a => ({ email: lower(a.email), name: a.name || "", status: a.status || "needsAction" })).filter(a => a.email),
     gcalId: e.gcalId || "", gcalOwner: lower(e.gcalOwner),
@@ -140,6 +141,19 @@ export const store = {
   get(id) { return this.events.find(e => e.id === id); },
   live() { return this.events.filter(e => !e.deleted); },
   isMine(e) { const me = this.me?.email; return !!me && (e.owner === me || e.attendees.some(a => a.email === me)); },
+  isAdmin() { return this.me?.role === "admin"; },
+  /** Private events: only their owner. Organisation events: admins only. */
+  canEdit(e) { return e.scope === "private" ? e.owner === this.me?.email : this.isAdmin(); },
+  setRole(role) { if (this.me && role && this.me.role !== role) { this.me.role = role; write(K.me, this.me); this.emit("role"); } },
+  /** The Sheet refused something new (not allowed): drop the local copy. */
+  dropRejected(kind, keys) {
+    if (!keys?.length) return;
+    const key = kind === "contacts" || kind === "members" ? "email" : kind === "types" ? "key" : "id";
+    this[kind] = this[kind].filter(x => !keys.includes(x[key]));
+    keys.forEach(k => delete this.outbox[kind][k]);
+    if (kind === "types") this.applyTypes();
+    this.persist();
+  },
   member(email) { return this.members.find(m => m.email === email); },
   /** One directory of everyone: members of the org + anyone ever invited. */
   people() {

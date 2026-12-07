@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=202612071207">
+<link rel="stylesheet" href="css/style.css?v=202612071213">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -97,6 +97,10 @@
       <button type="button" class="icon" id="dClose" aria-label="اقفل">✕</button>
     </header>
     <div class="d-body">
+      <div class="seg sm" id="fScopeWrap" role="group" aria-label="مين يشوفه">
+        <button type="button" data-fscope="org">للمؤسسة كلها</button><button type="button" data-fscope="private">🔒 خاص بيا</button>
+      </div>
+      <p class="scope-note" id="privNote">🔒 الميعاد ده خاص بيك، محدش هيشوفه غيرك.</p>
       <input id="fTitle" class="big" placeholder="اسم الميعاد" autocomplete="off" required>
       <div class="typepick" id="fType" role="radiogroup" aria-label="النوع"></div>
 
@@ -131,7 +135,7 @@
         <datalist id="rooms"></datalist>
       </div>
 
-      <div class="grp">
+      <div class="grp" id="fPeopleGrp">
         <span class="lbl">المدعوين</span>
         <div id="fPeople"></div>
       </div>
@@ -202,6 +206,11 @@
         <span class="lbl">حسابي</span>
         <div class="who" id="sWho"></div>
         <label class="fld">اسمك<input id="sName" autocomplete="name"></label>
+        <p class="mute" id="sRole" style="margin:0;font-size:13px"></p>
+      </div>
+      <div class="grp" id="sMembersGrp">
+        <span class="lbl" id="sMembersLbl">الأعضاء والصلاحيات</span>
+        <div class="mlist" id="sMembers"></div>
       </div>
       <div class="grp">
         <span class="lbl">اليوم والأسبوع</span>
@@ -259,6 +268,6 @@
 
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=202612071207"></script>
+<script type="module" src="js/app.js?v=202612071213"></script>
 </body>
 </html>
