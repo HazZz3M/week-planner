@@ -79,6 +79,7 @@ function doGet(e) {
 function doPost(e) {
   let req;
   try { req = JSON.parse(e.postData.contents); } catch (err) { return out({ ok: false, error: 'bad_request' }); }
+  if (req.action === 'rsvp') { try { return out(rsvpApi(req)); } catch (err) { return out({ ok: false, error: String(err && err.message || err) }); } }
   const email = String(req.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return out({ ok: false, error: 'bad_email' });
   if (!allowed(email)) return out({ ok: false, error: 'not_allowed' });
@@ -411,7 +412,12 @@ function sign(id, email) {
 // The public /exec address (Workspace accounts can report a sign-in-only /a/macros/... address otherwise).
 const SERVICE_URL = 'https://script.google.com/macros/s/AKfycbz8SqKjKKWz-on2a11-cCteozbc18-7cYIXm1E2v2kgvlDPOe1dddC_CTPQzkm2MLYgYA/exec';
 function serviceUrl() { return SERVICE_URL || ScriptApp.getService().getUrl(); }
+// Reply buttons open rsvp.html on the planner site, which calls the 'rsvp' action. That page works
+// whatever Google accounts the browser is signed in to (script.google.com pages break with several).
 function rsvpLink(id, email, status) {
+  return APP_URL + 'rsvp.html?r=' + status + '&e=' + encodeURIComponent(id) + '&p=' + encodeURIComponent(email) + '&t=' + sign(id, email);
+}
+function oldRsvpLink(id, email, status) {
   return serviceUrl() + '?rsvp=' + status + '&e=' + encodeURIComponent(id) + '&p=' + encodeURIComponent(email) + '&t=' + sign(id, email);
 }
 
@@ -506,9 +512,25 @@ function rsvpPage(q) {
   if (ok) ev = readTab('Events').rows.find(r => r.id === q.e && !r.deleted) || null;
   t.data = JSON.stringify({ ok: !!(ok && ev), e: q.e, p: q.p, t: q.t, status: q.rsvp,
     title: ev ? ev.title : '', when: ev ? whenText(ev) : null, room: ev ? ev.room : '', from: ev ? ((readTab('Members').rows.find(r => r.email === ev.owner) || {}).name || ev.owner) : '',
-    links: ok ? { accepted: rsvpLink(q.e, String(q.p).toLowerCase(), 'accepted'), tentative: rsvpLink(q.e, String(q.p).toLowerCase(), 'tentative'), declined: rsvpLink(q.e, String(q.p).toLowerCase(), 'declined') } : {},
+    links: ok ? { accepted: oldRsvpLink(q.e, String(q.p).toLowerCase(), 'accepted'), tentative: oldRsvpLink(q.e, String(q.p).toLowerCase(), 'tentative'), declined: oldRsvpLink(q.e, String(q.p).toLowerCase(), 'declined') } : {},
     gcal: ev ? gcalLink(ev) : '', app: APP_URL });
   return t.evaluate().setTitle('ردّك على الدعوة').addMetaTag('viewport', 'width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/** The 'rsvp' action used by rsvp.html: no sign-in, the signed link is the proof. Saves `status` if given. */
+function rsvpApi(q) {
+  const id = String(q.e || ''), email = String(q.p || '').trim().toLowerCase();
+  if (!id || !email || q.t !== sign(id, email)) return { ok: false, error: 'bad_link' };
+  if (q.status) {
+    if (!REPLY[q.status]) return { ok: false, error: 'bad_link' };
+    try { saveRsvp(id, email, q.t, q.status); } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
+  }
+  const ev = readTab('Events').rows.find(r => r.id === id && !r.deleted);
+  if (!ev) return { ok: false, error: 'الميعاد ده اتلغى أو اتمسح' };
+  const me = (ev.attendees || []).find(a => a.email === email);
+  if (!me) return { ok: false, error: 'انت مش على قايمة المدعوين للميعاد ده' };
+  return { ok: true, title: ev.title, when: whenText(ev), room: ev.room || '', status: me.status || 'needsAction', name: me.name || '',
+    from: (readTab('Members').rows.find(r => r.email === ev.owner) || {}).name || ev.owner, gcal: gcalLink(ev) };
 }
 
 function saveRsvp(id, email, token, status) {

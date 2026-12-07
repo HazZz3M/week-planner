@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ردّك على الدعوة · مخطط الأسبوع</title>
+<meta name="theme-color" content="#172033">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;place-items:center;padding:16px;background:#eef1f6;color:#172033;font-family:"Readex Pro",Tahoma,Arial,sans-serif}
+  .card{width:100%;max-width:440px;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 12px 32px -14px rgba(16,24,40,.35)}
+  .top{background:#172033;color:#fff;padding:22px 24px}
+  .top small{color:#a9b4c8;font-size:13px}
+  .top h1{margin:6px 0 0;font-size:21px;line-height:1.45;font-weight:600}
+  .body{padding:20px 24px 24px}
+  .state{display:flex;gap:10px;align-items:center;margin:0 0 14px;font-size:17px;font-weight:600;min-height:26px}
+  .dot{width:12px;height:12px;border-radius:99px;background:#94a3b8;flex:none}
+  .accepted .dot{background:#15803d}.tentative .dot{background:#d97706}.declined .dot{background:#c2353a}
+  .busy .dot{animation:pulse 1s ease-in-out infinite alternate}
+  @keyframes pulse{to{opacity:.25}}
+  @media (prefers-reduced-motion:reduce){.busy .dot{animation:none}}
+  .row{margin:5px 0;color:#3b4559;font-size:15px}
+  .btns{display:flex;gap:8px;margin-top:18px}
+  .btns button{flex:1;padding:12px 6px;border-radius:11px;border:1.5px solid #e2e6ee;background:#fff;color:#3b4559;font:600 14px/1 inherit;cursor:pointer}
+  .btns button:hover{border-color:#b9c1d0}
+  .btns button:focus-visible{outline:3px solid #6e56cf;outline-offset:2px}
+  .btns button[aria-pressed="true"]{color:#fff}
+  .btns button[data-s="accepted"][aria-pressed="true"]{background:#15803d;border-color:#15803d}
+  .btns button[data-s="tentative"][aria-pressed="true"]{background:#d97706;border-color:#d97706}
+  .btns button[data-s="declined"][aria-pressed="true"]{background:#c2353a;border-color:#c2353a}
+  .btns button:disabled{opacity:.6;cursor:default}
+  .links{margin-top:18px;display:flex;gap:18px;font-size:13px}
+  .links a{color:#0f766e;text-decoration:none}.links a:hover{text-decoration:underline}
+  .err{color:#c2353a}
+</style>
+</head>
+<body>
+<main class="card" id="c" aria-live="polite">
+  <div class="top"><small>مخطط الأسبوع</small><h1>بنفتح الدعوة…</h1></div>
+</main>
+<script type="module">
+import { API_URL } from "./js/config.js";
+
+const q = new URLSearchParams(location.search);
+const link = { e: q.get("e") || "", p: q.get("p") || "", t: q.get("t") || "" };
+const LABEL = { accepted: "هحضر", tentative: "يمكن", declined: "مش هقدر" };
+const DONE = { accepted: "تمام، سجّلنا إنك هتحضر", tentative: "سجّلنا إنك يمكن تحضر", declined: "سجّلنا إنك مش هتقدر تحضر", needsAction: "لسه ماردّتش، اختار ردّك" };
+const ERR = { bad_link: "اللينك ده ناقص أو اتغيّر. اطلب من اللي دعاك يبعتلك الدعوة تاني." };
+const c = document.getElementById("c");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+let ev = null;
+
+async function call(status) {
+  const body = JSON.stringify({ action: "rsvp", ...link, ...(status ? { status } : {}) });
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(API_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body });
+      return await r.json();
+    } catch (e) { if (i === 2) return { ok: false, error: "net" }; await new Promise(r => setTimeout(r, 800 * (i + 1))); }
+  }
+}
+
+function broken(msg) {
+  c.innerHTML = `<div class="top"><small>مخطط الأسبوع</small><h1>مش قادرين نسجّل ردّك</h1></div>
+    <div class="body"><p class="row">${esc(msg)}</p><div class="links"><a href="./">افتح المخطط</a></div></div>`;
+}
+
+function draw(state, msg, busy) {
+  c.innerHTML = `<div class="top"><small>دعوة من ${esc(ev.from)}</small><h1>${esc(ev.title)}</h1></div>
+    <div class="body ${state}${busy ? " busy" : ""}">
+      <p class="state"><span class="dot"></span><span>${msg}</span></p>
+      <p class="row">📅 ${esc(ev.when.day)}</p><p class="row">🕘 ${esc(ev.when.time)}</p>${ev.room ? `<p class="row">📍 ${esc(ev.room)}</p>` : ""}
+      <div class="btns">${Object.keys(LABEL).map(k => `<button type="button" data-s="${k}" aria-pressed="${k === state}"${busy ? " disabled" : ""}>${LABEL[k]}</button>`).join("")}</div>
+      <div class="links"><a href="${esc(ev.gcal)}" target="_blank" rel="noopener">+ ضيفه لتقويم جوجل</a><a href="./">افتح المخطط</a></div>
+    </div>`;
+  c.querySelectorAll(".btns button").forEach(b => b.onclick = () => reply(b.dataset.s));
+}
+
+async function reply(status) {
+  draw(ev.status, "بنسجّل ردّك…", true);
+  const res = await call(status);
+  if (!res || !res.ok) { draw(ev.status, `<span class="err">${esc(res && res.error === "net" ? "النت فاصل، جرّب تاني" : (ERR[res && res.error] || (res && res.error) || "حصلت مشكلة، جرّب تاني"))}</span>`); return; }
+  ev = res;
+  draw(ev.status, DONE[ev.status] || DONE.needsAction);
+  const u = new URL(location.href); u.searchParams.set("r", ev.status); history.replaceState(null, "", u);
+}
+
+(async () => {
+  if (!link.e || !link.p || !link.t) return broken(ERR.bad_link);
+  const want = LABEL[q.get("r")] ? q.get("r") : "";
+  const res = await call(want);
+  if (!res || !res.ok) return broken(res && res.error === "net" ? "النت فاصل. افتح اللينك تاني بعد شوية." : (ERR[res && res.error] || res.error || "حصلت مشكلة."));
+  ev = res;
+  draw(ev.status, DONE[ev.status] || DONE.needsAction);
+})();
+</script>
+</body>
+</html>
