@@ -12,9 +12,17 @@
  *   ALLOWED_DOMAINS  e.g. "athareg.com,gmail.com"  — empty = anyone with the link can sign in
  */
 
-// The Sheet that holds the data. Bound scripts use their own Sheet; a standalone script uses this id.
-const SHEET_ID = '15OpPAEOE6E3F70Ca-lt_OIgOf7LhuKsFczjb-UU0byY';
-function book() { return SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(SHEET_ID); }
+// The Sheet that holds the data. A bound script uses its own Sheet; a standalone one
+// creates "Week Planner DB" in the owner's Drive on first run and remembers its id
+// (Script property SHEET_ID — set it yourself to point at another Sheet).
+function book() {
+  const own = SpreadsheetApp.getActiveSpreadsheet();
+  if (own) return own;
+  const p = PropertiesService.getScriptProperties();
+  let id = p.getProperty('SHEET_ID');
+  if (!id) { id = SpreadsheetApp.create('Week Planner DB — مخطط الأسبوع').getId(); p.setProperty('SHEET_ID', id); }
+  return SpreadsheetApp.openById(id);
+}
 
 const TABS = {
   Events:   ['id', 'title', 'details', 'room', 'count', 'date', 'start', 'end', 'type', 'owner', 'attendees', 'who', 'gcalId', 'gcalOwner', 'createdAt', 'updatedAt', 'updatedBy', 'deleted', 'serverAt'],
@@ -47,7 +55,8 @@ function setup() {
   });
   const s1 = ss.getSheetByName('Sheet1') || ss.getSheetByName('الورقة1');
   if (s1 && s1.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s1);
-  return 'ok';
+  Logger.log('Sheet: ' + ss.getUrl());
+  return ss.getUrl();
 }
 
 /* ------------------------------------------------------------------ http */
