@@ -12,6 +12,10 @@
  *   ALLOWED_DOMAINS  e.g. "athareg.com,gmail.com"  — empty = anyone with the link can sign in
  */
 
+// The Sheet that holds the data. Bound scripts use their own Sheet; a standalone script uses this id.
+const SHEET_ID = '15OpPAEOE6E3F70Ca-lt_OIgOf7LhuKsFczjb-UU0byY';
+function book() { return SpreadsheetApp.getActiveSpreadsheet() || SpreadsheetApp.openById(SHEET_ID); }
+
 const TABS = {
   Events:   ['id', 'title', 'details', 'room', 'count', 'date', 'start', 'end', 'type', 'owner', 'attendees', 'who', 'gcalId', 'gcalOwner', 'createdAt', 'updatedAt', 'updatedBy', 'deleted', 'serverAt'],
   Members:  ['email', 'name', 'role', 'color', 'createdAt', 'lastSeen', 'updatedAt', 'serverAt'],
@@ -21,14 +25,14 @@ const TABS = {
 };
 const KEYS = { Events: 'id', Members: 'email', Contacts: 'email', Groups: 'id' };
 const JSON_COLS = { attendees: 1, emails: 1 };
-const NUM_COLS = { count: 1, invitedCount: 1, createdAt: 1, updatedAt: 1, lastInvitedAt: 1, lastSeen: 1, serverAt: 1 };
+const NUM_COLS = { invitedCount: 1, createdAt: 1, updatedAt: 1, lastInvitedAt: 1, lastSeen: 1, serverAt: 1 };
 const BOOL_COLS = { deleted: 1 };
 
 /* ------------------------------------------------------------------ setup */
 
 /** Run once from the editor (or it runs itself on the first request). */
 function setup() {
-  const ss = SpreadsheetApp.getActive();
+  const ss = book();
   Object.keys(TABS).forEach(name => {
     let sh = ss.getSheetByName(name);
     if (!sh) sh = ss.insertSheet(name);
@@ -162,7 +166,7 @@ function statusMark(s) { return s === 'accepted' ? ' ✓' : s === 'declined' ? '
 /* ------------------------------------------------------------------ sheet io */
 
 function readTab(name) {
-  const sh = SpreadsheetApp.getActive().getSheetByName(name);
+  const sh = book().getSheetByName(name);
   const cols = TABS[name];
   const n = sh.getLastRow() - 1;
   const values = n > 0 ? sh.getRange(2, 1, n, cols.length).getValues() : [];
@@ -214,6 +218,6 @@ function clean(tab, r) {
   return o;
 }
 function log(email, action, ref, detail) {
-  const sh = SpreadsheetApp.getActive().getSheetByName('Log');
+  const sh = book().getSheetByName('Log');
   sh.appendRow([new Date().toISOString(), email, action, ref, String(detail || '').slice(0, 300)]);
 }
