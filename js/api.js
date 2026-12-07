@@ -1,9 +1,9 @@
 // Talks to the Apps Script web app that stores everything in the Google Sheet.
 // Changes are written locally first, queued, and pushed in the background; other people's
 // changes are pulled every PULL_EVERY ms and whenever the tab comes back into view.
-import { API_URL, PULL_EVERY } from "./config.js?v=202612071221";
-import { store } from "./store.js?v=202612071221";
-import { hm, parseHM } from "./util.js?v=202612071221";
+import { API_URL, PULL_EVERY } from "./config.js?v=202612071226";
+import { store } from "./store.js?v=202612071226";
+import { hm, parseHM } from "./util.js?v=202612071226";
 
 export const online = () => !!API_URL;
 let status = API_URL ? "idle" : "local";   // local | idle | saving | saved | offline | error
@@ -22,7 +22,7 @@ async function call(action, body = {}) {
     method: "POST",
     // text/plain keeps this a "simple" request, so the browser skips the CORS preflight Apps Script can't answer.
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, email: store.me?.email, name: store.me?.name, code: store.code(), ...body }),
+    body: JSON.stringify({ action, email: store.me?.email, name: store.me?.name, token: store.token(), ...body }),
     redirect: "follow",
   });
   if (!res.ok) throw new Error("HTTP " + res.status);
@@ -45,19 +45,28 @@ function absorb(j) {
   return n;
 }
 
-/** Sign in (or refresh the profile). Returns the member row from the Sheet. */
-export async function hello(email, name, code) {
-  if (!API_URL) return { email, name, role: "member" };
-  const prev = store.me, prevCode = store.code();
-  store.me = { email, name }; store.setCode(code);
-  try {
-    setStatus("saving");
-    const j = await call("hello", { name });
-    store.watermark = 0;
-    absorb(j);
-    setStatus("saved");
-    return j.me;
-  } catch (e) { store.me = prev; if (e.code === "bad_code") store.setCode(prevCode); setStatus(navigator.onLine ? "error" : "offline", e.message); throw e; }
+/** Step 1 of signing in: e-mail me a 6-digit code. */
+export async function requestCode(email, name) {
+  const j = await call("otp", { email, name });
+  return j;
+}
+/** Step 2: trade the code for a session token kept on this device. Joins the organisation too when an invite code is given. */
+export async function verifyCode(email, name, otp, invite) {
+  const j = await call("verify", { email, name, otp, invite: invite || undefined });
+  store.setToken(j.token);
+  store.me = { email, name: j.me?.name || name, role: j.me?.role };
+  store.watermark = 0;
+  absorb(j);
+  setStatus("saved");
+  return j.me;
+}
+/** Join the organisation with its invite code. */
+export async function join(code) {
+  const j = await call("join", { code });
+  store.watermark = 0; absorb(j);
+  if (j.me?.role) store.setRole(j.me.role);
+  store.emit("remote");
+  return j.me;
 }
 
 let busy = false, again = false;
@@ -85,7 +94,7 @@ export async function sync() {
     setStatus(store.pending() ? "saving" : "saved");
     if (changed || count) store.emit("remote");
   } catch (e) {
-    setStatus(e.code === "bad_code" ? "badcode" : navigator.onLine ? "error" : "offline", e.message);
+    setStatus(e.code === "bad_session" ? "nosession" : navigator.onLine ? "error" : "offline", e.message);
   } finally {
     busy = false;
     if (again) { again = false; setTimeout(sync, 200); }

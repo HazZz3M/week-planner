@@ -1,8 +1,8 @@
 // All app data lives here: a local cache (so the page opens instantly and works offline)
 // plus an outbox of changes waiting to reach the shared Google Sheet.
-import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes, setPersonalTypes } from "./util.js?v=202612071221";
+import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes, setPersonalTypes } from "./util.js?v=202612071226";
 
-const K = { code: "wp2/code", cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
+const K = { token: "wp2/token", code: "wp2/code", cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
 const OLD = { events: "week-planner/events/v1", settings: "week-planner/settings/v1" };
 
 export const DEFAULT_SETTINGS = {
@@ -120,6 +120,9 @@ export const store = {
   /* ---------- who am I ---------- */
   code() { return read(K.code) || ""; },
   setCode(c) { write(K.code, String(c || "").trim()); },
+  token() { return read(K.token) || ""; },
+  setToken(t) { if (t) write(K.token, t); else try { localStorage.removeItem(K.token); } catch { /* ignore */ } },
+  inOrg() { return this.me?.role === "admin" || this.me?.role === "member"; },
   setMe(me) {
     this.me = { email: lower(me.email), name: me.name || "", role: me.role || "member" };
     write(K.me, this.me);
@@ -129,7 +132,7 @@ export const store = {
   },
   signOut() {
     this.me = null;
-    try { localStorage.removeItem(K.me); } catch { /* ignore */ }
+    try { localStorage.removeItem(K.me); localStorage.removeItem(K.token); } catch { /* ignore */ }
     this.emit("me");
   },
   /** Switching account: drop the cached copy of the shared data (unsent changes are kept). */

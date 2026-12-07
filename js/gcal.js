@@ -1,8 +1,8 @@
 // Google Calendar via Google Identity Services (token model) + Calendar REST API v3.
 // Runs fully in the browser: no server, no secret. Needs an OAuth "Web application" Client ID
 // whose Authorized JavaScript origins include the page origin (see README).
-import { utcToZoned, addDays, zonedToUtc, hm } from "./util.js?v=202612071221";
-import { describe } from "./ics.js?v=202612071221";
+import { utcToZoned, addDays, zonedToUtc, hm } from "./util.js?v=202612071226";
+import { describe } from "./ics.js?v=202612071226";
 
 const SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",

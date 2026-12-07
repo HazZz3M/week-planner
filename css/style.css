@@ -61,6 +61,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .fine{margin:0;color:var(--mute);font-size:12px;text-align:center}
 .note{margin:0;font-size:13px;color:var(--accent);background:var(--accentS);border-radius:var(--r1);padding:8px 10px}
 .note:empty{display:none}
+.inv-code summary{cursor:pointer;color:var(--accent);font-size:13px;font-weight:500;margin-bottom:6px}
+.inv-code input{margin-top:6px}
+.otp{font-size:28px;letter-spacing:12px;text-align:center;min-height:60px;font-weight:600}
 .mark{display:flex;gap:5px;height:28px;align-items:flex-end}
 .mark i{width:10px;border-radius:3px;background:var(--men)}
 .mark i:nth-child(1){height:60%}.mark i:nth-child(2){height:100%;background:var(--trn)}.mark i:nth-child(3){height:40%;background:var(--mtg)}
@@ -76,7 +79,7 @@ select.sm,.sm{min-height:32px;font-size:13px;padding:0 10px;width:auto;border-ra
 .err:empty{display:none}
 
 /* ---------- app shell ---------- */
-.app{height:100dvh;display:grid;grid-template-rows:auto 1fr}
+.app{height:100dvh;display:grid;grid-template-rows:auto auto 1fr}
 .bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:10px 18px;background:var(--surface);border-bottom:1px solid var(--line);position:relative;z-index:5}
 .bar-a,.bar-b{display:flex;align-items:center;gap:12px}
 .bar-b{gap:8px}
@@ -163,7 +166,7 @@ select.sm,.sm{min-height:32px;font-size:13px;padding:0 10px;width:auto;border-ra
 .alert button{justify-self:start}
 
 /* mine: added by me vs invited */
-.minebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 16px 0}
+.minebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
 .minebar .seg button{display:inline-flex;gap:6px;align-items:center}
 .minebar .n{font-size:11px;color:var(--mute);background:var(--line2);border-radius:999px;padding:0 6px;min-width:18px;text-align:center}
 .minebar [aria-selected=true] .n{background:var(--accentS);color:var(--accent)}
@@ -176,7 +179,7 @@ select.sm,.sm{min-height:32px;font-size:13px;padding:0 10px;width:auto;border-ra
 
 /* banner */
 #banner:empty{display:none}
-.banner{margin:12px 16px 0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--accentS);border-radius:var(--r2);padding:10px 14px;font-size:14px}
+.banner{margin:10px 16px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--accentS);border-radius:var(--r2);padding:10px 14px;font-size:14px}
 .banner.warn{background:color-mix(in srgb,var(--warn) 14%,var(--surface))}
 .banner .sp{flex:1}
 

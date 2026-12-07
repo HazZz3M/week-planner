@@ -8,9 +8,15 @@
  * Every tab is a plain table you can read in the Sheet. Rows are never hard-deleted:
  * a deleted event keeps its row with deleted = TRUE, so other devices learn about it.
  *
+ * Signing in: anyone can use the planner for themselves. The first time on a device they get a
+ * 6-digit code by e-mail (proves the address is theirs); the device then keeps a session token.
+ * The organisation is separate: Members.role is "admin" | "member" for people inside it and
+ * "personal" for everyone else. People join with the invite code, or an admin sets their role
+ * (in Settings, or by typing it in the Members tab).
+ *
  * Script Properties (Project Settings ▸ Script properties):
- *   ACCESS_CODE      the code people type once when they sign in. Without it nobody can read or write.
- *   ALLOWED_DOMAINS  optional, e.g. "athareg.com,gmail.com" — limits which e-mails can sign in
+ *   ACCESS_CODE      the organisation's invite code
+ *   ALLOWED_DOMAINS  optional, e.g. "athareg.com,gmail.com" — limits which e-mails can sign in at all
  */
 
 // The Sheet that holds the data. A bound script uses its own Sheet; a standalone one
@@ -32,8 +38,9 @@ const TABS = {
   Groups:   ['id', 'name', 'emails', 'owner', 'updatedAt', 'deleted', 'serverAt'],
   Types:    ['key', 'name', 'color', 'order', 'updatedAt', 'deleted', 'serverAt', 'owner'],
   Log:      ['at', 'email', 'action', 'ref', 'detail'],
+  Sessions: ['token', 'email', 'createdAt', 'lastSeen'],
 };
-const KEYS = { Events: 'id', Members: 'email', Contacts: 'email', Groups: 'id', Types: 'key' };
+const KEYS = { Events: 'id', Members: 'email', Contacts: 'email', Groups: 'id', Types: 'key', Sessions: 'token' };
 const JSON_COLS = { attendees: 1, emails: 1 };
 const NUM_COLS = { order: 1, invitedCount: 1, createdAt: 1, updatedAt: 1, lastInvitedAt: 1, lastSeen: 1, serverAt: 1 };
 const BOOL_COLS = { deleted: 1 };
@@ -75,14 +82,16 @@ function doPost(e) {
   const email = String(req.email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return out({ ok: false, error: 'bad_email' });
   if (!allowed(email)) return out({ ok: false, error: 'not_allowed' });
-  const code = PropertiesService.getScriptProperties().getProperty('ACCESS_CODE') || '';
-  if (!code || String(req.code || '').trim() !== code) return out({ ok: false, error: 'bad_code' });
 
   const lock = LockService.getScriptLock();
   try {
     lock.waitLock(20000);
     ensureSetup();
+    if (req.action === 'otp') return out(sendOtp(email, req));
+    if (req.action === 'verify') return out(verifyOtp(email, req));
+    if (!checkSession(email, req.token)) return out({ ok: false, error: 'bad_session' });
     switch (req.action) {
+      case 'join':     return out(join(email, req));
       case 'hello':    return out(hello(email, req));
       case 'pull':     return out(pull(email, +req.since || 0));
       case 'push':     return out(push(email, req));
@@ -107,12 +116,79 @@ function allowed(email) {
   return list.split(',').map(s => s.trim().toLowerCase()).filter(Boolean).indexOf(dom) >= 0;
 }
 
-const SCHEMA = '4'; // bump when TABS change so the header rows get rewritten
+const SCHEMA = '5'; // bump when TABS change so the header rows get rewritten
 function ensureSetup() {
   const p = PropertiesService.getScriptProperties();
   if (p.getProperty('SETUP_V') === SCHEMA) return;
   setup();
   p.setProperty('SETUP_V', SCHEMA);
+}
+
+/* ------------------------------------------------------------------ sign in by e-mail code */
+
+const sha = s => Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s))).replace(/=+$/, '');
+
+function sendOtp(email, req) {
+  const cache = CacheService.getScriptCache();
+  const sent = +(cache.get('otpn:' + email) || 0);
+  if (sent >= 5) return { ok: false, error: 'too_many' };
+  const code = ('00000' + Math.floor(Math.random() * 1e6)).slice(-6);
+  cache.put('otp:' + email, JSON.stringify({ h: sha(code + email), tries: 0 }), 600);
+  cache.put('otpn:' + email, String(sent + 1), 3600);
+  const name = String(req.name || '').trim();
+  MailApp.sendEmail({
+    to: email, name: 'مخطط الأسبوع',
+    subject: 'كود الدخول: ' + code,
+    body: 'كود الدخول لمخطط الأسبوع: ' + code + '\nالكود شغال ١٠ دقايق. لو مش انت اللي طلبته، تجاهل الرسالة دي.',
+    htmlBody: '<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;background:#f4f6fa;padding:24px"><div style="max-width:440px;margin:auto;background:#fff;border-radius:16px;overflow:hidden">' +
+      '<div style="background:#172033;color:#fff;padding:18px 22px"><div style="font-size:13px;color:#a9b4c8">مخطط الأسبوع</div><div style="font-size:20px;font-weight:bold;margin-top:4px">كود الدخول' + (name ? ' يا ' + h(name) : '') + '</div></div>' +
+      '<div style="padding:22px;text-align:center"><div style="font-size:36px;letter-spacing:10px;font-weight:bold;color:#172033;direction:ltr">' + code + '</div>' +
+      '<p style="color:#3b4559;font-size:14px;margin:16px 0 0">اكتب الكود ده في الصفحة. شغال لمدة ١٠ دقايق ولمرة واحدة.</p>' +
+      '<p style="color:#69748a;font-size:12px;margin:12px 0 0">لو مش انت اللي طلبته، تجاهل الرسالة دي.</p></div></div></div>',
+  });
+  return { ok: true };
+}
+
+function verifyOtp(email, req) {
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get('otp:' + email);
+  if (!raw) return { ok: false, error: 'otp_expired' };
+  const o = JSON.parse(raw);
+  if (o.tries >= 5) { cache.remove('otp:' + email); return { ok: false, error: 'otp_expired' }; }
+  if (sha(String(req.otp || '').trim() + email) !== o.h) { o.tries++; cache.put('otp:' + email, JSON.stringify(o), 600); return { ok: false, error: 'bad_otp' }; }
+  cache.remove('otp:' + email);
+  const token = Utilities.getUuid() + Utilities.getUuid();
+  const now = Date.now();
+  writeRows('Sessions', [{ token: sha(token), email: email, createdAt: now, lastSeen: now }], now);
+  cache.put('s:' + sha(token), email, 21600);
+  const res = hello(email, req);
+  res.token = token;
+  if (req.invite) Object.assign(res, join(email, { code: req.invite }), { token: token });
+  return res;
+}
+
+function checkSession(email, token) {
+  if (!token) return false;
+  const cache = CacheService.getScriptCache(), key = 's:' + sha(token);
+  const hit = cache.get(key);
+  if (hit) return hit === email;
+  const row = readTab('Sessions').rows.find(r => r.token === sha(token));
+  if (!row || row.email !== email) return false;
+  cache.put(key, email, 21600);
+  return true;
+}
+
+/** Join the organisation with the invite code. */
+function join(email, req) {
+  const code = PropertiesService.getScriptProperties().getProperty('ACCESS_CODE') || '';
+  if (!code || String(req.code || '').trim() !== code) return { ok: false, error: 'bad_code' };
+  const m = readTab('Members').rows.find(r => r.email === email);
+  if (m && (m.role === 'admin' || m.role === 'member')) return Object.assign(pull(email, 0), { ok: true, me: clean('Members', m) });
+  const now = Date.now();
+  const row = Object.assign({}, m || { email: email, name: email.split('@')[0], createdAt: now }, { role: 'member', updatedAt: now, lastSeen: now });
+  writeRows('Members', [row], now);
+  log(email, 'join-org', email, row.name);
+  return Object.assign(pull(email, 0), { ok: true, me: clean('Members', row) });
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -125,7 +201,7 @@ function hello(email, req) {
   const name = String(req.name || '').trim();
   const row = mine
     ? Object.assign({}, mine, { lastSeen: now, name: name || mine.name })
-    : { email: email, name: name || email.split('@')[0], role: members.rows.length ? 'member' : 'admin', color: '', createdAt: now, lastSeen: now };
+    : { email: email, name: name || email.split('@')[0], role: members.rows.some(r => r.role === 'admin') ? 'personal' : 'admin', color: '', createdAt: now, lastSeen: now };
   row.updatedAt = now;
   writeRows('Members', [row], now);
   if (!mine) log(email, 'join', email, row.name);
@@ -140,18 +216,26 @@ function hello(email, req) {
  *    (owner = them, key "email|…") is theirs alone and never sent to anyone else.
  *  - Members: you can rename yourself; only admins change roles.
  */
-function roleOf(email) { const m = readTab('Members').rows.find(r => r.email === email); return m ? m.role : ''; }
+function roleOf(email) { const m = readTab('Members').rows.find(r => r.email === email); return m ? (m.role || 'personal') : 'personal'; }
+const inOrg = role => role === 'admin' || role === 'member';
 const isPrivate = r => r && r.scope === 'private';
 const canSee = (r, email) => !isPrivate(r) || r.owner === email;
 
 /** Everything that changed on the server after `since` (server clock) that this person may see. */
 function pull(email, since) {
-  const res = { ok: true, serverTime: Date.now(), role: roleOf(email) };
+  const role = roleOf(email), org = inOrg(role);
+  const res = { ok: true, serverTime: Date.now(), role: role };
+  const mine = {
+    Events: r => org ? canSee(r, email) : isPrivate(r) && r.owner === email,
+    Types: r => r.owner ? r.owner === email : org,
+    Members: r => r.email === email || role === 'admin' || (org && inOrg(r.role)),
+    Contacts: r => org || r.addedBy === email,
+    Groups: r => org || r.owner === email,
+  };
   ['Events', 'Members', 'Contacts', 'Groups', 'Types'].forEach(t => {
     res[t.toLowerCase()] = readTab(t).rows
       .filter(r => !since || (+r.serverAt || 0) > since)
-      .filter(r => t !== 'Events' || canSee(r, email))
-      .filter(r => t !== 'Types' || !r.owner || r.owner === email)
+      .filter(mine[t])
       .map(r => clean(t, r));
   });
   return res;
@@ -174,7 +258,7 @@ function onlyOwnReply(old, item, email) {
  */
 function push(email, req) {
   const now = Date.now();
-  const admin = roleOf(email) === 'admin';
+  const role = roleOf(email), admin = role === 'admin', org = inOrg(role);
   const res = { ok: true, serverTime: now, accepted: {}, newer: {}, rejected: {} };
   [['Events', req.events], ['Contacts', req.contacts], ['Groups', req.groups], ['Members', req.members], ['Types', req.types]].forEach(([tab, list]) => {
     if (!Array.isArray(list) || !list.length) return;
@@ -194,6 +278,7 @@ function push(email, req) {
         if (old && !canSee(old, email)) return;                       // someone else's private event: not yours to touch
         const wasPrivate = isPrivate(old), nowPrivate = old ? wasPrivate : item.scope === 'private';
         if (old && wasPrivate !== (item.scope === 'private') && !(admin && old.owner === email)) { refuse(old, k); return; }
+        if (!org && !nowPrivate) { rejected.push(k); return; }       // outside the organisation: private events only
         if (nowPrivate) {
           if (old && old.owner !== email) { refuse(old, k); return; }
           row.owner = email; row.scope = 'private';
@@ -215,9 +300,11 @@ function push(email, req) {
         } else if (!admin) { refuse(old, k); return; }
         else row.owner = '';
       }
+      if ((tab === 'Groups' || tab === 'Contacts') && !org && old && (old.owner || old.addedBy) !== email) return;
       if (tab === 'Members') {
         if (String(item.email).toLowerCase() !== email && !admin) return;
-        if (!admin) row.role = old ? old.role : 'member';
+        if (!admin) row.role = old ? old.role : 'personal';
+        if (['admin', 'member', 'personal'].indexOf(row.role) < 0) row.role = 'personal';
         if (old && old.role === 'admin' && row.role !== 'admin' && !cur.rows.some(r => r.role === 'admin' && r.email !== old.email)) row.role = 'admin'; // keep at least one admin
         row.email = old ? old.email : String(item.email).toLowerCase();
       }

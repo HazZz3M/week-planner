@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=202612071221">
+<link rel="stylesheet" href="css/style.css?v=202612071226">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -19,14 +19,23 @@
   <form id="loginForm" class="login-card" novalidate>
     <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>
     <h1>أهلاً بيك في مخطط الأسبوع</h1>
-    <p class="lead">اكتب إيميلك مرة واحدة على الجهاز ده، وهنفتحلك جدولك وجدول المؤسسة كله.</p>
-    <label class="fld">الإيميل<input id="lEmail" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@athareg.com" required></label>
-    <label class="fld">اسمك<input id="lName" autocomplete="name" placeholder="هيظهر للناس على المواعيد"></label>
-    <label class="fld" id="lCodeWrap">كود المؤسسة<input id="lCode" autocomplete="off" dir="ltr" placeholder="هتاخده من منسق البرنامج"></label>
+    <p class="lead">نظّم مواعيدك لنفسك، أو ادخل جدول مؤسستك لو معاك دعوة.</p>
+    <div id="lStep1" class="grp">
+      <label class="fld">الإيميل<input id="lEmail" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com" required></label>
+      <label class="fld">اسمك<input id="lName" autocomplete="name" placeholder="هيظهر على مواعيدك"></label>
+      <details id="lInviteWrap" class="inv-code"><summary>عندك كود دعوة لمؤسسة؟</summary>
+        <input id="lCode" autocomplete="off" dir="ltr" placeholder="الكود اللي بعتهولك الأدمن" aria-label="كود الدعوة">
+      </details>
+    </div>
+    <div id="lStep2" class="grp" hidden>
+      <p class="lead" style="margin:0">بعتنا كود من ٦ أرقام على <b id="lTo" dir="ltr"></b></p>
+      <input id="lOtp" class="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" dir="ltr" placeholder="••••••" aria-label="كود الدخول">
+      <div class="row-tools"><button type="button" class="link" id="lBack">غيّر الإيميل</button><button type="button" class="link" id="lResend">ابعت الكود تاني</button></div>
+    </div>
     <p class="note" id="lNote"></p>
     <p class="err" id="lErr" role="alert"></p>
-    <button class="btn pri wide" id="lGo" type="submit">ادخل</button>
-    <p class="fine">بتكتبهم مرة واحدة على الجهاز ده. تقدر تغيّر الحساب في أي وقت من صورتك فوق.</p>
+    <button class="btn pri wide" id="lGo" type="submit">ابعتلي كود الدخول</button>
+    <p class="fine">الكود بيتطلب أول مرة بس على كل جهاز، وبعدها الجهاز بيفتكرك.</p>
   </form>
 </section>
 
@@ -55,6 +64,7 @@
     </div>
   </header>
 
+  <div id="banner"></div>
   <div class="body">
     <aside class="side" id="side">
       <div class="mini" id="mini"></div>
@@ -78,7 +88,6 @@
       </section>
     </aside>
     <main class="main" id="main">
-      <div id="banner"></div>
       <div id="board" class="board"></div>
     </main>
   </div>
@@ -208,6 +217,10 @@
         <label class="fld">اسمك<input id="sName" autocomplete="name"></label>
         <p class="mute" id="sRole" style="margin:0;font-size:13px"></p>
       </div>
+      <div class="grp" id="sJoinGrp" hidden>
+        <span class="lbl">انضم لمؤسسة</span>
+        <div class="row2"><input id="sJoinCode" dir="ltr" placeholder="كود الدعوة" aria-label="كود الدعوة"><button type="button" class="btn" id="sJoinGo">انضم</button></div>
+      </div>
       <div class="grp" id="sMembersGrp">
         <span class="lbl" id="sMembersLbl">الأعضاء والصلاحيات</span>
         <div class="mlist" id="sMembers"></div>
@@ -273,6 +286,6 @@
 
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=202612071221"></script>
+<script type="module" src="js/app.js?v=202612071226"></script>
 </body>
 </html>

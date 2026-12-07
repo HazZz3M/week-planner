@@ -1,6 +1,6 @@
 // People picker: everyone you've invited before, org members and saved groups, one tap each.
-import { store } from "./store.js?v=202612071221";
-import { esc, ar, avatar, parsePeople, personLabel } from "./util.js?v=202612071221";
+import { store } from "./store.js?v=202612071226";
+import { esc, ar, avatar, parsePeople, personLabel } from "./util.js?v=202612071226";
 
 export function createPicker(root, { onChange = () => {}, placeholder = "دوّر بالاسم أو اكتب إيميل جديد" } = {}) {
   let sel = [], q = "", hi = 0, rows = [], fb = {}, naming = false;

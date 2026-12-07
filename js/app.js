@@ -1,14 +1,14 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
   isoRange, dow, fromISO, utcToZoned, validTz, uid, TYPES, TYPE_PALETTE, typeName, typeColor, typeKeys, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js?v=202612071221";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071221";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071221";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071221";
-import * as gcal from "./gcal.js?v=202612071221";
-import * as api from "./api.js?v=202612071221";
-import { createPicker } from "./picker.js?v=202612071221";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071221";
+} from "./util.js?v=202612071226";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071226";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071226";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071226";
+import * as gcal from "./gcal.js?v=202612071226";
+import * as api from "./api.js?v=202612071226";
+import { createPicker } from "./picker.js?v=202612071226";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071226";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
@@ -34,39 +34,74 @@ const undoAction = { label: "تراجع", fn: () => { store.undo() ? snack("رج
 function applyTheme() { const t = S().theme; if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t; }
 
 /* ====================================================================== sign in */
-function showLogin() {
+// Step 1: e-mail (+ name, + optional invite code) → we e-mail a 6-digit code. Step 2: type it → this device stays signed in.
+let loginStep = 1;
+function setStep(n) {
+  loginStep = n;
+  $("lStep1").hidden = n !== 1; $("lStep2").hidden = n !== 2;
+  $("lGo").textContent = !api.online() ? "ادخل" : n === 1 ? "ابعتلي كود الدخول" : "ادخل";
+  $("lErr").textContent = "";
+  setTimeout(() => (n === 1 ? $("lEmail") : $("lOtp")).focus(), 50);
+}
+function showLogin(msg) {
   $("app").hidden = true; $("login").hidden = false;
   const old = store.events.filter(e => !e.owner).length;
-  $("lNote").textContent = old ? `لقينا ${ar(old)} ميعاد محفوظين على الجهاز ده. هيتنقلوا لحسابك ويتحفظوا في الشيت.` : "";
-  $("lEmail").value = store.me?.email || ""; $("lName").value = store.me?.name || "";
-  $("lCodeWrap").hidden = !api.online(); $("lCode").value = store.code();
-  setTimeout(() => $("lEmail").focus(), 50);
+  $("lNote").textContent = old ? `لقينا ${ar(old)} ميعاد محفوظين على الجهاز ده. هيتنقلوا لحسابك ويتحفظوا.` : "";
+  $("lEmail").value = store.me?.email || $("lEmail").value || ""; $("lName").value = store.me?.name || $("lName").value || "";
+  $("lInviteWrap").hidden = !api.online();
+  if (store.code()) { $("lCode").value = store.code(); $("lInviteWrap").open = true; } // kept from the old sign-in
+  setStep(1);
+  if (msg) $("lErr").textContent = msg;
 }
+const loginBusy = (on, label) => { $("lGo").disabled = on; if (label) $("lGo").textContent = label; };
+async function sendLoginCode() {
+  const email = $("lEmail").value.trim().toLowerCase(), name = $("lName").value.trim();
+  if (!isEmail(email)) { $("lErr").textContent = "اكتب الإيميل كامل، زي name@example.com"; $("lEmail").focus(); return; }
+  loginBusy(true, "بنبعت الكود…");
+  try {
+    await api.requestCode(email, name);
+    $("lTo").textContent = email; $("lOtp").value = ""; setStep(2);
+  } catch (err) {
+    loginBusy(false, "ابعتلي كود الدخول");
+    $("lErr").textContent = { not_allowed: "الإيميل ده مش مسموح بيه هنا.", too_many: "طلبت كودات كتير. استنى ساعة وجرّب تاني." }[err.code] || "مقدرناش نبعت الكود. اتأكد من النت وجرّب تاني.";
+    return;
+  }
+  loginBusy(false);
+}
+$("lBack").onclick = () => setStep(1);
+$("lResend").onclick = () => { setStep(1); sendLoginCode(); };
+$("lOtp").addEventListener("input", () => { $("lOtp").value = $("lOtp").value.replace(/[^\d٠-٩]/g, "").replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).slice(0, 6); if ($("lOtp").value.length === 6) $("loginForm").requestSubmit(); });
 $("loginForm").addEventListener("submit", async e => {
   e.preventDefault();
-  const email = $("lEmail").value.trim().toLowerCase(), name = $("lName").value.trim(), code = $("lCode").value.trim();
   $("lErr").textContent = "";
-  if (!isEmail(email)) { $("lErr").textContent = "اكتب الإيميل كامل، زي name@athareg.com"; return; }
-  if (api.online() && !code) { $("lErr").textContent = "اكتب كود المؤسسة. لو معندكش، اطلبه من منسق البرنامج."; $("lCode").focus(); return; }
-  $("lGo").disabled = true; $("lGo").textContent = "بنجهّز جدولك…";
-  let me = { email, name: name || email.split("@")[0], role: "member" };
-  try {
-    if (api.online()) me = { ...me, ...(await api.hello(email, name, code)) };
-  } catch (err) {
-    $("lGo").disabled = false; $("lGo").textContent = "ادخل";
-    if (err.code === "not_allowed") { $("lErr").textContent = "الإيميل ده مش من المؤسسة. استخدم إيميل الشغل."; return; }
-    if (err.code === "bad_code") { $("lErr").textContent = "الكود ده مش صح. اتأكد منه مع منسق البرنامج."; $("lCode").focus(); return; }
-    // no connection: let them in; everything is kept on the device and saved later
-    snack("مش قادرين نوصل للشيت دلوقتي. هنحفظ على الجهاز ونرفع أول ما النت يرجع.", { ms: 6000 });
+  const email = $("lEmail").value.trim().toLowerCase(), name = $("lName").value.trim(), invite = $("lCode").value.trim();
+  if (!api.online()) { // no shared storage configured: this device only
+    if (!isEmail(email)) { $("lErr").textContent = "اكتب الإيميل كامل"; return; }
+    store.setMe({ email, name: name || email.split("@")[0], role: "admin" }); startApp(); return;
   }
-  $("lGo").disabled = false; $("lGo").textContent = "ادخل";
-  store.setMe(me);
-  startApp();
+  if (loginStep === 1) return sendLoginCode();
+  const otp = $("lOtp").value.trim();
+  if (otp.length !== 6) { $("lErr").textContent = "الكود ٦ أرقام"; return; }
+  loginBusy(true, "بنفتحلك جدولك…");
+  try {
+    const me = await api.verifyCode(email, name, otp, invite);
+    store.setCode("");
+    store.setMe({ email, name: me?.name || name || email.split("@")[0], role: me?.role || "personal" });
+    loginBusy(false);
+    if (invite && !store.inOrg()) snack("كود الدعوة مش صح، فدخلت بحسابك الشخصي. تقدر تنضم بعدين من الإعدادات.", { ms: 7000 });
+    startApp();
+  } catch (err) {
+    loginBusy(false, "ادخل");
+    $("lErr").textContent = { bad_otp: "الكود مش صح. بص على آخر إيميل وصلك.", otp_expired: "الكود خلص وقته. دوس «ابعت الكود تاني»." }[err.code] || "مقدرناش نكمل الدخول. جرّب تاني.";
+    $("lOtp").select();
+  }
 });
 
 /* ====================================================================== shell */
 let started = false;
 function startApp() {
+  if (api.online() && !store.token()) { showLogin("أمّنا الدخول: محتاجين نتأكد من إيميلك مرة واحدة على الجهاز ده. مواعيدك محفوظة ومش هتضيع."); return; }
+  if (!store.inOrg() && S().scope !== "mine") store.saveSettings({ scope: "mine" });
   $("login").hidden = true; $("app").hidden = false;
   if (!started) { started = true; api.start(); setInterval(() => { if (!drag && !popOpen()) render(); }, 60_000); }
   else api.sync();
@@ -141,6 +176,7 @@ function render() {
   $("title").textContent = ui.view === "day" ? `${dayName(ui.focus)} ${dateLabel(ui.focus)}` : ui.view === "month" ? monthLabel(ui.focus) : rangeLabel(ctx.days[0] || wd[0], ctx.days[ctx.days.length - 1] || wd[6]);
   document.title = (S().scope === "mine" ? "جدولي" : "المؤسسة") + " · " + $("title").textContent;
   document.querySelectorAll(".scope [data-scope]").forEach(b => b.setAttribute("aria-selected", b.dataset.scope === S().scope));
+  document.querySelector(".scope").hidden = !store.inOrg() || !api.online();
   $("views").querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-selected", b.dataset.view === ui.view));
   $("meBtn").innerHTML = avatar(store.me, "lg");
   renderSync();
@@ -169,7 +205,8 @@ function render() {
   // banner
   const b = [];
   if (!api.online()) b.push(`<div class="banner warn"><span>المواعيد دي محفوظة على الجهاز ده بس لحد ما الشيت يتربط.</span></div>`);
-  if (S().scope === "mine") {
+  if (api.online() && !store.inOrg() && !ui.joinHidden) b.push(`<div class="banner"><span>انت بتستخدم التقويم لنفسك. معاك كود دعوة لمؤسسة؟</span><input id="bJoin" class="sm" dir="ltr" placeholder="كود الدعوة" style="width:150px;border-radius:999px"><button class="btn" data-join>انضم</button><span class="sp"></span><button class="link" data-joinhide>مش دلوقتي</button></div>`);
+  if (S().scope === "mine" && store.inOrg()) {
     const live = store.live(), inWeek = e => wd.includes(e.date), f = S().mineFilter || "all";
     const n = { owned: live.filter(e => inWeek(e) && ownedByMe(e)).length, invited: live.filter(e => inWeek(e) && invitedMe(e)).length };
     n.all = n.owned + n.invited;
@@ -198,13 +235,13 @@ function renderPeopleFilter(ctx) {
 }
 function renderSync() {
   const { status, lastError } = api.getStatus(), pending = store.pending();
-  const t = { local: "على الجهاز ده بس", idle: "", saving: "", saved: "", offline: `مفيش نت${pending ? `، ${ar(pending)} مستني` : ""}`, error: "الحفظ وقف، دوس تعيد", badcode: "الكود اتغيّر" }[status];
+  const t = { local: "على الجهاز ده بس", idle: "", saving: "", saved: "", offline: `مفيش نت${pending ? `، ${ar(pending)} مستني` : ""}`, error: "الحفظ وقف، دوس تعيد", nosession: "" }[status];
   const tip = { idle: "متوصل بالشيت", saving: "بيحفظ…", saved: "كله متحفظ في الشيت" }[status] || t;
   $("sync").dataset.s = status; $("syncText").textContent = t; $("sync").title = lastError ? `${tip} (${lastError})` : tip;
   $("sync").setAttribute("aria-label", tip);
 }
 api.onStatus(s => {
-  if (s === "badcode" && store.me) { store.signOut(); showLogin(); $("lErr").textContent = "كود المؤسسة اتغيّر. اكتب الكود الجديد."; return; }
+  if (s === "nosession" && store.me) { const me = store.me; store.signOut(); store.me = null; $("lEmail").value = me.email; $("lName").value = me.name || ""; showLogin("محتاجين نتأكد من إيميلك تاني على الجهاز ده."); return; }
   renderSync();
 });
 store.on(kind => {
@@ -245,10 +282,23 @@ function closeSide() { $("side").classList.remove("open"); hideScrim(); }
 $("banner").addEventListener("click", e => {
   const b = e.target.closest("[data-scope-go]"); if (b) { store.saveSettings({ scope: b.dataset.scopeGo }); render(); return; }
   const m = e.target.closest("[data-mine]"); if (m) { store.saveSettings({ mineFilter: m.dataset.mine }); render(); return; }
+  if (e.target.closest("[data-joinhide]")) { ui.joinHidden = true; render(); return; }
+  if (e.target.closest("[data-join]")) return joinOrg($("bJoin").value);
   const w = e.target.closest("[data-waiting]");
   if (w) { const ev = store.get(w.dataset.waiting); if (!ev) return; ui.focus = ev.date; render(); const el = board.querySelector(`[data-id="${ev.id}"]`); el?.scrollIntoView({ block: "center" }); openDetails(ev.id, el || w); }
 });
 $("sync").onclick = () => { if (api.online()) { api.sync(); snack(api.getStatus().lastError ? "بنحاول تاني…" : "بنجيب آخر التحديثات…", { ms: 1800 }); } else snack("الشيت لسه مش مربوط. المواعيد محفوظة على الجهاز ده."); };
+
+async function joinOrg(code) {
+  code = String(code || "").trim(); if (!code) { snack("اكتب كود الدعوة"); return; }
+  try {
+    const me = await api.join(code);
+    store.setRole(me?.role || "member");
+    closeDrawer("settings");
+    snack("أهلاً بيك في المؤسسة! بقيت تشوف جدول المؤسسة.", { ms: 5000 });
+    render();
+  } catch (err) { snack(err.code === "bad_code" ? "الكود ده مش صح. اتأكد منه مع الأدمن." : "مقدرناش ننضم دلوقتي، جرّب تاني."); }
+}
 
 /* ====================================================================== scrim + popover */
 let scrimFn = null, scrimAt = 0;
@@ -839,13 +889,15 @@ let roleDraft = {};
 function drawMembers() {
   roleDraft = {};
   const me = store.me.email;
-  $("sRole").textContent = admin() ? "انت أدمن: تقدر تعمل وتعدّل مواعيد المؤسسة وتبعت دعوات." : "انت عضو: بتشوف مواعيد المؤسسة وترد على دعواتك، وتعمل مواعيدك الخاصة في «جدولي». مواعيد المؤسسة بيعدّلها الأدمن بس.";
+  $("sRole").textContent = admin() ? "انت أدمن: تقدر تعمل وتعدّل مواعيد المؤسسة وتبعت دعوات." : store.inOrg() ? "انت عضو: بتشوف مواعيد المؤسسة وترد على دعواتك، وتعمل مواعيدك الخاصة في «جدولي». مواعيد المؤسسة بيعدّلها الأدمن بس." : api.online() ? "انت بتستخدم التقويم لنفسك. مواعيدك وأنواعك محدش يشوفها غيرك." : "";
+  $("sJoinGrp").hidden = store.inOrg() || !api.online();
   $("sMembers").hidden = $("sMembersLbl").hidden = !admin();
   if (!admin()) return;
   $("sMembers").innerHTML = store.members.slice().sort((a, b) => (b.role === "admin") - (a.role === "admin") || (a.name || a.email).localeCompare(b.name || b.email, "ar")).map(m => `
     <div class="mrow">${avatar(m, "xs")}<span class="nm">${esc(m.name || m.email)}${m.email === me ? ' <span class="mute">(انت)</span>' : ""}<small>${esc(m.email)}</small></span>
-      <select data-role="${esc(m.email)}" class="sm" aria-label="صلاحية ${esc(m.name || m.email)}"><option value="member"${m.role !== "admin" ? " selected" : ""}>عضو</option><option value="admin"${m.role === "admin" ? " selected" : ""}>أدمن</option></select></div>`).join("");
+      <select data-role="${esc(m.email)}" class="sm" aria-label="صلاحية ${esc(m.name || m.email)}"><option value="personal"${m.role !== "admin" && m.role !== "member" ? " selected" : ""}>مش في المؤسسة</option><option value="member"${m.role === "member" ? " selected" : ""}>عضو</option><option value="admin"${m.role === "admin" ? " selected" : ""}>أدمن</option></select></div>`).join("");
 }
+$("sJoinGo").onclick = () => joinOrg($("sJoinCode").value);
 $("sMembers").addEventListener("change", e => { const s = e.target.closest("[data-role]"); if (s) roleDraft[s.dataset.role] = s.value; });
 $("themeSeg").onclick = e => { const b = e.target.closest("[data-theme]"); if (!b) return; store.saveSettings({ theme: b.dataset.theme }); applyTheme(); $("themeSeg").querySelectorAll("[data-theme]").forEach(x => x.setAttribute("aria-pressed", x === b)); };
 $("setForm").addEventListener("submit", x => {
