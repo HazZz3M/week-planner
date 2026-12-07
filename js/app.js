@@ -1,14 +1,14 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
   isoRange, dow, fromISO, utcToZoned, validTz, TYPES, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js";
-import * as gcal from "./gcal.js";
-import * as api from "./api.js";
-import { createPicker } from "./picker.js";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js";
+} from "./util.js?v=202612071133";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071133";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071133";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071133";
+import * as gcal from "./gcal.js?v=202612071133";
+import * as api from "./api.js?v=202612071133";
+import { createPicker } from "./picker.js?v=202612071133";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071133";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
