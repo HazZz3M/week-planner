@@ -1,6 +1,6 @@
 // All app data lives here: a local cache (so the page opens instantly and works offline)
 // plus an outbox of changes waiting to reach the shared Google Sheet.
-import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes } from "./util.js?v=202612071213";
+import { uid, localTz, roomKey, TYPE_KEYS, DEFAULT_TYPES, setTypes, setPersonalTypes } from "./util.js?v=202612071221";
 
 const K = { code: "wp2/code", cache: "wp2/cache", outbox: "wp2/outbox", me: "wp2/me", settings: "wp2/settings", migrated: "wp2/migrated-v1" };
 const OLD = { events: "week-planner/events/v1", settings: "week-planner/settings/v1" };
@@ -214,20 +214,31 @@ export const store = {
     this.outbox.groups[grp.id] = 1; this.persist(); this.emit("people"); return grp;
   },
   deleteGroup(id) { const g = this.groups.find(x => x.id === id); if (!g) return; g.deleted = true; g.updatedAt = this.now(); this.outbox.groups[id] = 1; this.persist(); this.emit("people"); },
-  /** Types: the Sheet's list wins; until someone edits it everyone gets the starting four. */
-  typeList() { const live = this.types.filter(t => !t.deleted); return live.length ? live.slice().sort((a, b) => (+a.order || 0) - (+b.order || 0)) : DEFAULT_TYPES.map(t => ({ ...t })); },
-  applyTypes() { setTypes(this.typeList(), [...DEFAULT_TYPES, ...this.types]); },
-  saveTypes(list) {
-    const now = this.now(), keep = new Set(list.map(t => t.key));
-    const base = this.types.length ? this.types : DEFAULT_TYPES.map(t => ({ ...t, updatedAt: 0, deleted: false }));
-    const next = base.map(t => keep.has(t.key) ? t : (t.deleted ? t : { ...t, deleted: true, updatedAt: now }));
+  /** Types: two lists. The organisation's (rows with no owner, admins edit) and each person's own
+   *  for their private events (rows owned by them, stored as "email|key", never sent to anyone else).
+   *  Until a list is edited it starts as the four defaults. */
+  typeRows(scope) { const me = this.me?.email || ""; return this.types.filter(t => scope === "private" ? t.owner === me && me : !t.owner); },
+  typeList(scope = "org") {
+    const live = this.typeRows(scope).filter(t => !t.deleted).map(t => ({ ...t, key: scope === "private" ? String(t.key).split("|").pop() : t.key }));
+    return live.length ? live.sort((a, b) => (+a.order || 0) - (+b.order || 0)) : DEFAULT_TYPES.map(t => ({ ...t }));
+  },
+  applyTypes() { setTypes(this.typeList("org"), [...DEFAULT_TYPES, ...this.typeRows("org")]); setPersonalTypes(this.typeList("private")); },
+  saveTypes(list, scope = "org") {
+    const now = this.now(), me = this.me?.email || "", priv = scope === "private";
+    const full = k => priv ? `${me}|${k}` : k;
+    const rows = this.typeRows(scope);
+    const base = rows.length ? rows : DEFAULT_TYPES.map(t => ({ ...t, key: full(t.key), owner: priv ? me : "", updatedAt: 0, deleted: false }));
+    const keep = new Set(list.map(t => full(t.key)));
+    const next = base.map(t => keep.has(t.key) || t.deleted ? t : { ...t, deleted: true, updatedAt: now });
     list.forEach((t, i) => {
-      const j = next.findIndex(x => x.key === t.key), row = { key: t.key, name: t.name.trim(), color: t.color, order: i + 1, deleted: false };
+      const key = full(t.key), j = next.findIndex(x => x.key === key);
+      const row = { key, name: t.name.trim(), color: t.color, order: i + 1, deleted: false, owner: priv ? me : "" };
       if (j < 0) next.push({ ...row, updatedAt: now });
       else if (["name", "color", "order", "deleted"].some(k => String(next[j][k]) !== String(row[k]))) next[j] = { ...next[j], ...row, updatedAt: now };
     });
     next.forEach(t => { const old = this.types.find(x => x.key === t.key); if (!old || old.updatedAt !== t.updatedAt) this.outbox.types[t.key] = 1; });
-    this.types = next; this.applyTypes(); this.persist(); this.emit("types");
+    this.types = [...this.types.filter(t => !next.some(n => n.key === t.key)), ...next];
+    this.applyTypes(); this.persist(); this.emit("types");
   },
   renameMe(name) {
     if (!this.me) return;

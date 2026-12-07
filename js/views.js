@@ -1,5 +1,5 @@
 // Calendar views. Each one renders from the same ctx, so scope, filters and clashes stay in step.
-import { esc, ar, fmt, fmtP, dur, dayName, dateLabel, addDays, weekStart, fromISO, dow, DAY_NAMES, MONTHS, TYPES, TYPE_COLOR, typeName, typeColor, personLabel, roomKey, avatar } from "./util.js?v=202612071213";
+import { esc, ar, fmt, fmtP, dur, dayName, dateLabel, addDays, weekStart, fromISO, dow, DAY_NAMES, MONTHS, TYPES, TYPE_COLOR, typeName, typeColor, personLabel, roomKey, avatar } from "./util.js?v=202612071221";
 
 export const VIEWS = [
   { id: "week", name: "أسبوع" },
@@ -33,7 +33,7 @@ const cls = (e, ctx) => {
   const mine = e.owner !== ctx.me && e.attendees.find(a => a.email === ctx.me);
   return `${e.type}${ctx.clashes.set.has(e.id) ? " clash" : ""}${ctx.sel === e.id ? " sel" : ""}${mine ? ` inv rs-${mine.status || "needsAction"}` : ""}${e.scope === "private" ? " priv" : ""}`;
 };
-export const pill = (e, ctx, extra = "") => `<button type="button" class="pill ${cls(e, ctx)}" style="--c:${typeColor(e.type)}" data-id="${e.id}" ${extra} title="${esc(e.title)} · ${timeTxt(e)}">${e.start != null ? `<span>${fmt(e.start)}</span>` : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span></button>`;
+export const pill = (e, ctx, extra = "") => `<button type="button" class="pill ${cls(e, ctx)}" style="--c:${typeColor(e.type, e.scope)}" data-id="${e.id}" ${extra} title="${esc(e.title)} · ${timeTxt(e)}">${e.start != null ? `<span>${fmt(e.start)}</span>` : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span></button>`;
 
 /* ---------------- week & day ---------------- */
 export function week(ctx, days = ctx.days) {
@@ -54,7 +54,7 @@ export function week(ctx, days = ctx.days) {
     const L = lanes(timed);
     const blocks = timed.map(e => {
       const a = Math.max(S, e.start), b = Math.min(E, e.end), h = (b - a) * H - 2, w = 100 / L;
-      const style = `--c:${typeColor(e.type)};top:${(a - S) * H}px;height:${h}px;inset-inline-start:calc(${e._l * w}% + 2px);width:calc(${e._span * w}% - 5px)`;
+      const style = `--c:${typeColor(e.type, e.scope)};top:${(a - S) * H}px;height:${h}px;inset-inline-start:calc(${e._l * w}% + 2px);width:calc(${e._span * w}% - 5px)`;
       return `<div role="button" tabindex="0" class="ev ${cls(e, ctx)}${h < 40 ? " short" : ""}" data-id="${e.id}" style="${style}"><b>${esc(e.title)}</b><span class="t">${timeTxt(e)}</span>${e.room ? `<span class="r">${esc(e.room)}</span>` : ""}${h >= 70 ? avs(e, ctx) : ""}<span class="rz" data-rz="1" aria-hidden="true"></span></div>`;
     }).join("");
     const now = d === ctx.today && ctx.nowH >= S && ctx.nowH <= E ? `<div class="now" style="top:${(ctx.nowH - S) * H}px"></div>` : "";
@@ -91,8 +91,8 @@ export function agenda(ctx) {
     html += `<div class="ag-day${d === ctx.today ? " today" : ""}"><div class="ag-d" data-goto="${d}"><b>${ar(f.getUTCDate())}</b><span>${dayName(d)}<br>${MONTHS[f.getUTCMonth()]}</span></div><div class="ag-list">`;
     if (!list.length) html += `<div class="ag-empty">فاضي <button class="link" data-new-date="${d}">ضيف ميعاد</button></div>`;
     list.forEach(e => {
-      const meta = [typeName(e.type), e.room && esc(e.room), e.count != null && ar(e.count) + " فرد", ctx.scope === "org" && e.owner && "ضافه " + esc(ctx.nameOf(e.owner) || e.owner.split("@")[0])].filter(Boolean).join("، ");
-      html += `<div class="ag ${cls(e, ctx)}" style="--c:${typeColor(e.type)}" data-id="${e.id}" data-open="1" role="button" tabindex="0">
+      const meta = [typeName(e.type, e.scope), e.room && esc(e.room), e.count != null && ar(e.count) + " فرد", ctx.scope === "org" && e.owner && "ضافه " + esc(ctx.nameOf(e.owner) || e.owner.split("@")[0])].filter(Boolean).join("، ");
+      html += `<div class="ag ${cls(e, ctx)}" style="--c:${typeColor(e.type, e.scope)}" data-id="${e.id}" data-open="1" role="button" tabindex="0">
         <span class="tm">${e.start == null ? "مش محدد" : `${fmt(e.start)} – ${fmtP(e.end)}`}</span><span class="ag-bar"></span>
         <span><span class="ttl">${esc(e.title)}</span>${e.details ? ` <span class="sub">— ${esc(e.details)}</span>` : ""}<span class="sub" style="display:block">${meta}</span>
         ${e.attendees.length ? `<span class="ppl">${e.attendees.map(rsvp).join("")}</span>` : ""}</span><span class="rsv"></span></div>`;
@@ -193,5 +193,5 @@ export function upNext(ctx) {
   const now = ctx.today, h = ctx.nowH;
   const list = ctx.events.filter(e => e.date > now || (e.date === now && (e.start == null || e.end > h))).sort((a, b) => a.date.localeCompare(b.date) || sortT(a, b)).slice(0, 4);
   if (!list.length) return `<p class="empty-s">مفيش حاجة جاية.</p>`;
-  return list.map(e => `<div class="up" data-id="${e.id}" data-open="1" style="--c:${typeColor(e.type)}"><i></i><span><b>${esc(e.title)}</b><small>${e.date === now ? "النهارده" : e.date === addDays(now, 1) ? "بكره" : dayName(e.date) + " " + dateLabel(e.date)}${e.start != null ? "، " + fmtP(e.start) : ""}</small></span></div>`).join("");
+  return list.map(e => `<div class="up" data-id="${e.id}" data-open="1" style="--c:${typeColor(e.type, e.scope)}"><i></i><span><b>${esc(e.title)}</b><small>${e.date === now ? "النهارده" : e.date === addDays(now, 1) ? "بكره" : dayName(e.date) + " " + dateLabel(e.date)}${e.start != null ? "، " + fmtP(e.start) : ""}</small></span></div>`).join("");
 }

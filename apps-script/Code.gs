@@ -30,7 +30,7 @@ const TABS = {
   Members:  ['email', 'name', 'role', 'color', 'createdAt', 'lastSeen', 'updatedAt', 'serverAt'],
   Contacts: ['email', 'name', 'invitedCount', 'lastInvitedAt', 'addedBy', 'updatedAt', 'serverAt'],
   Groups:   ['id', 'name', 'emails', 'owner', 'updatedAt', 'deleted', 'serverAt'],
-  Types:    ['key', 'name', 'color', 'order', 'updatedAt', 'deleted', 'serverAt'],
+  Types:    ['key', 'name', 'color', 'order', 'updatedAt', 'deleted', 'serverAt', 'owner'],
   Log:      ['at', 'email', 'action', 'ref', 'detail'],
 };
 const KEYS = { Events: 'id', Members: 'email', Contacts: 'email', Groups: 'id', Types: 'key' };
@@ -107,7 +107,7 @@ function allowed(email) {
   return list.split(',').map(s => s.trim().toLowerCase()).filter(Boolean).indexOf(dom) >= 0;
 }
 
-const SCHEMA = '3'; // bump when TABS change so the header rows get rewritten
+const SCHEMA = '4'; // bump when TABS change so the header rows get rewritten
 function ensureSetup() {
   const p = PropertiesService.getScriptProperties();
   if (p.getProperty('SETUP_V') === SCHEMA) return;
@@ -136,7 +136,9 @@ function hello(email, req) {
  *  - scope "private": only its owner can see it (never sent to anyone else) or change it.
  *  - scope "org" (or empty, for older rows): everyone sees it; only admins create, change,
  *    delete or send invitations. An invited member may change nothing but their own reply.
- *  - Types are org-wide: admins only. Members: you can rename yourself; only admins change roles.
+ *  - Types: the organisation's list (no owner) is admins only; each person's own list
+ *    (owner = them, key "email|…") is theirs alone and never sent to anyone else.
+ *  - Members: you can rename yourself; only admins change roles.
  */
 function roleOf(email) { const m = readTab('Members').rows.find(r => r.email === email); return m ? m.role : ''; }
 const isPrivate = r => r && r.scope === 'private';
@@ -149,6 +151,7 @@ function pull(email, since) {
     res[t.toLowerCase()] = readTab(t).rows
       .filter(r => !since || (+r.serverAt || 0) > since)
       .filter(r => t !== 'Events' || canSee(r, email))
+      .filter(r => t !== 'Types' || !r.owner || r.owner === email)
       .map(r => clean(t, r));
   });
   return res;
@@ -204,7 +207,14 @@ function push(email, req) {
         row.updatedBy = email;
         row.who = (row.attendees || []).map(a => (a.name ? a.name + ' <' + a.email + '>' : a.email) + statusMark(a.status)).join(', ');
       }
-      if (tab === 'Types' && !admin) { refuse(old, k); return; }
+      if (tab === 'Types') {
+        const owner = old ? old.owner : String(item.owner || '').toLowerCase();
+        if (owner) {                                                   // someone's own list
+          if (owner !== email || String(k).indexOf(email + '|') !== 0) { if (!old) rejected.push(k); return; }
+          row.owner = email;
+        } else if (!admin) { refuse(old, k); return; }
+        else row.owner = '';
+      }
       if (tab === 'Members') {
         if (String(item.email).toLowerCase() !== email && !admin) return;
         if (!admin) row.role = old ? old.role : 'member';
@@ -295,7 +305,7 @@ const DAYS_AR = ['الأحد', 'الاتنين', 'التلات', 'الأربعا
 const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const TYPE_AR = { mentoring: 'منتورينج', training: 'تدريب', planning: 'تخطيط', meeting: 'اجتماع' };
 const TYPE_COLOR = { mentoring: '#6e56cf', training: '#0284c7', planning: '#64748b', meeting: '#d97706' };
-function loadTypes() { try { readTab('Types').rows.forEach(t => { TYPE_AR[t.key] = t.name; TYPE_COLOR[t.key] = t.color; }); } catch (_) {} }
+function loadTypes() { try { readTab('Types').rows.filter(t => !t.owner).forEach(t => { TYPE_AR[t.key] = t.name; TYPE_COLOR[t.key] = t.color; }); } catch (_) {} }
 const REPLY = { accepted: 'هحضر', tentative: 'يمكن', declined: 'مش هقدر' };
 
 /** Run once from the editor so Google asks for the "send e-mail as you" permission. */

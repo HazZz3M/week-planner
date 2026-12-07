@@ -1,14 +1,14 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
-  isoRange, dow, fromISO, utcToZoned, validTz, uid, TYPES, TYPE_PALETTE, typeName, typeColor, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js?v=202612071213";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071213";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071213";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071213";
-import * as gcal from "./gcal.js?v=202612071213";
-import * as api from "./api.js?v=202612071213";
-import { createPicker } from "./picker.js?v=202612071213";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071213";
+  isoRange, dow, fromISO, utcToZoned, validTz, uid, TYPES, TYPE_PALETTE, typeName, typeColor, typeKeys, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
+} from "./util.js?v=202612071221";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071221";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071221";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071221";
+import * as gcal from "./gcal.js?v=202612071221";
+import * as api from "./api.js?v=202612071221";
+import { createPicker } from "./picker.js?v=202612071221";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071221";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
@@ -154,15 +154,17 @@ function render() {
   ui.miniMonth = ui.miniMonth || ui.focus;
   $("mini").innerHTML = mini(ctx, ui.miniMonth);
   $("upNext").innerHTML = upNext({ ...ctx, events: ctx.base });
-  const counts = {}; ctx.base.filter(e => wd.includes(e.date)).forEach(e => counts[e.type] = (counts[e.type] || 0) + 1);
-  const keys = [...TYPE_KEYS, ...Object.keys(counts).filter(k => !TYPE_KEYS.includes(k))];
-  $("typeFilter").innerHTML = keys.map(k => `<button type="button" class="tf" data-type="${esc(k)}" aria-pressed="${!ui.hiddenTypes.has(k)}" style="--c:${typeColor(k)}"><i>${ui.hiddenTypes.has(k) ? "" : "✓"}</i>${esc(typeName(k))}<span class="n">${counts[k] ? ar(counts[k]) : ""}</span></button>`).join("") + `<button type="button" class="link" id="editTypes" style="justify-self:start">عدّل الأنواع</button>`;
+  const counts = {}, look = {};
+  const listScope = S().scope === "mine" ? "private" : "org";
+  ctx.base.filter(e => wd.includes(e.date)).forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; look[e.type] = look[e.type] || e.scope; });
+  const own = typeKeys(listScope), keys = [...own, ...Object.keys(counts).filter(k => !own.includes(k))];
+  $("typeFilter").innerHTML = keys.map(k => { const sc = look[k] || listScope; return `<button type="button" class="tf" data-type="${esc(k)}" aria-pressed="${!ui.hiddenTypes.has(k)}" style="--c:${typeColor(k, sc)}"><i>${ui.hiddenTypes.has(k) ? "" : "✓"}</i>${esc(typeName(k, sc))}<span class="n">${counts[k] ? ar(counts[k]) : ""}</span></button>`; }).join("") +
+    (listScope === "private" || admin() ? `<button type="button" class="link" id="editTypes" style="justify-self:start">${listScope === "private" ? "عدّل أنواعي" : "عدّل أنواع المؤسسة"}</button>` : "");
   renderPeopleFilter(ctx);
   const cl = ctx.clashes.list.filter(c => wd.includes(c.date));
   $("alertBlk").innerHTML = cl.length ? `<div class="alert"><b>${ar(cl.length)} ${cl.length === 1 ? "تعارض" : "تعارضات"} الأسبوع ده</b><span>${esc(cl[0].x.title)} و${esc(cl[0].y.title)}، ${dayName(cl[0].date)}</span><button class="link" id="seeClash">شوفهم</button></div>` : "";
   $("undo").disabled = !store.past.length;
   $("bulkBtn").hidden = !admin();
-  $("editTypes") && ($("editTypes").hidden = !admin());
 
   // banner
   const b = [];
@@ -231,7 +233,7 @@ $("side").addEventListener("click", e => {
   const m = t.closest("[data-mini]"); if (m) { ui.focus = m.dataset.mini; if (ui.view === "month" || ui.view === "insights" || ui.view === "agenda") ui.view = "week"; closeSide(); render(); return; }
   const ty = t.closest("[data-type]");
   if (ty) { const k = ty.dataset.type; ui.hiddenTypes.has(k) ? ui.hiddenTypes.delete(k) : ui.hiddenTypes.add(k); render(); return; }
-  if (t.id === "editTypes") { closeSide(); openSettings("types"); return; }
+  if (t.id === "editTypes") { closeSide(); openSettings(S().scope === "mine" ? "ptypes" : "types"); return; }
   const p = t.closest("[data-person]");
   if (p) { const k = p.dataset.person; ui.people.has(k) ? ui.people.delete(k) : ui.people.add(k); render(); return; }
   if (t.id === "peopleAll") { ui.people.clear(); render(); return; }
@@ -274,13 +276,14 @@ function refreshOpenPop() { if (popState?.kind === "details") { const e = store.
 
 /* ---- quick create ---- */
 function quickCreate(preset, anchor) {
-  const p = { date: preset.date, start: preset.start ?? null, end: preset.end ?? (preset.start != null ? preset.start + 1 : null), type: preset.type || TYPE_KEYS[0] };
+  const sc = newScope(), keys = typeKeys(sc);
+  const p = { date: preset.date, start: preset.start ?? null, end: preset.end ?? (preset.start != null ? preset.start + 1 : null), type: keys.includes(preset.type) ? preset.type : keys[0] };
   const when = `${dayName(p.date)} ${dateLabel(p.date)}${p.start != null ? "، " + fmt(p.start) + " – " + fmtP(p.end) : ""}`;
   showPop(`<form class="qc" id="qcForm"><button type="button" class="icon x" data-close aria-label="اقفل">✕</button>
     <input class="big" id="qcTitle" placeholder="اسم الميعاد" autocomplete="off" aria-label="اسم الميعاد">
     <p class="when">${when}</p>
     <p class="scope-note">${newScope() === "private" ? "🔒 ميعاد خاص بيك، محدش هيشوفه غيرك" : "للمؤسسة كلها"}</p>
-    <div class="tags" role="radiogroup">${TYPE_KEYS.map(k => `<button type="button" role="radio" class="tag" style="--c:${typeColor(k)}" data-qtype="${esc(k)}" aria-checked="${k === p.type}">${esc(typeName(k))}</button>`).join("")}</div>
+    <div class="tags" role="radiogroup">${keys.map(k => `<button type="button" role="radio" class="tag" style="--c:${typeColor(k, sc)}" data-qtype="${esc(k)}" aria-checked="${k === p.type}">${esc(typeName(k, sc))}</button>`).join("")}</div>
     <div class="pop-acts" style="border:0;padding-top:4px"><button class="btn pri" type="submit">احفظ</button><button class="btn" type="button" data-more>تفاصيل ومدعوين</button></div></form>`, anchor, { kind: "quick", preset: p });
   const f = $("qcForm");
   setTimeout(() => $("qcTitle").focus(), 20);
@@ -307,11 +310,11 @@ function openDetails(id, anchor, keep = false) {
   const st = { accepted: "موافق", declined: "معتذر", tentative: "يمكن", needsAction: "مستني رد" };
   const clash = (lastCtx?.clashes.list || []).filter(c => c.x.id === id || c.y.id === id).map(c => (c.x.id === id ? c.y : c.x).title);
   showPop(`<button type="button" class="icon x" data-close aria-label="اقفل">✕</button>
-    <div class="pop-top" style="--c:${typeColor(e.type)}"><i></i><div><h3>${esc(e.title)}</h3><span class="mute" style="font-size:14px">${dayName(e.date)} ${dateLabel(e.date)}، ${timeTxt(e)}</span></div></div>
+    <div class="pop-top" style="--c:${typeColor(e.type, e.scope)}"><i></i><div><h3>${esc(e.title)}</h3><span class="mute" style="font-size:14px">${dayName(e.date)} ${dateLabel(e.date)}، ${timeTxt(e)}</span></div></div>
     <div class="pop-rows">
       ${e.room || e.count != null ? `<div class="pop-row"><span>⌂</span><span>${[esc(e.room), e.count != null && ar(e.count) + " فرد"].filter(Boolean).join("، ")}</span></div>` : ""}
       ${e.details ? `<div class="pop-row"><span>≡</span><span>${esc(e.details)}</span></div>` : ""}
-      <div class="pop-row"><span>◆</span><span>${esc(typeName(e.type))}${e.owner ? `، ضافه ${e.owner === store.me.email ? "انت" : esc(personLabel(owner))}` : ""}</span></div>
+      <div class="pop-row"><span>◆</span><span>${esc(typeName(e.type, e.scope))}${e.owner ? `، ضافه ${e.owner === store.me.email ? "انت" : esc(personLabel(owner))}` : ""}</span></div>
       ${invitedMe(e) ? `<div class="pop-row"><span>✉</span><span>دعاك ${esc(store.nameOf(e.owner) || e.owner)}</span></div>` : ""}
       ${clash.length ? `<div class="pop-row" style="color:var(--clash)"><span>!</span><span>متداخل مع ${clash.map(t => "«" + esc(t) + "»").join(" و")}</span></div>` : ""}
       ${e.attendees.length ? `<div class="pop-row"><span>☺</span><div class="pop-ppl">${e.attendees.map(x => ({ ...x, name: x.name || store.nameOf(x.email) })).map(a => `<div class="p">${avatar(a, "xs")}<span>${esc(personLabel(a))}</span><small class="${a.status}">${st[a.status] || st.needsAction}</small></div>`).join("")}</div></div>` : ""}
@@ -498,15 +501,16 @@ let edId = null;
 const fPicker = createPicker($("fPeople"));
 let fType = TYPE_KEYS[0], addingType = false;
 const drawTypePick = () => {
-  $("fType").innerHTML = [...TYPE_KEYS, ...(fType && !TYPE_KEYS.includes(fType) ? [fType] : [])].map(k => `<button type="button" role="radio" class="tag" style="--c:${typeColor(k)}" data-ftype="${esc(k)}" aria-checked="${k === fType}">${esc(typeName(k))}</button>`).join("") +
+  const keys = typeKeys(fScope);
+  $("fType").innerHTML = [...keys, ...(fType && !keys.includes(fType) ? [fType] : [])].map(k => `<button type="button" role="radio" class="tag" style="--c:${typeColor(k, fScope)}" data-ftype="${esc(k)}" aria-checked="${k === fType}">${esc(typeName(k, fScope))}</button>`).join("") +
     (addingType ? `<span class="newtype"><input id="ntName" class="sm" placeholder="اسم النوع، مثلاً: زيارة ميدانية"><button type="button" class="chip-btn" data-ntsave>ضيف</button><button type="button" class="link" data-ntcancel>إلغاء</button></span>` : `<button type="button" class="chip-btn" data-newtype>+ نوع جديد</button>`);
   if (addingType) setTimeout(() => $("ntName")?.focus(), 0);
 };
 function addTypeFromEditor() {
   const name = $("ntName")?.value.trim(); if (!name) return;
-  const list = store.typeList(), key = "t-" + uid().slice(0, 8);
-  store.saveTypes([...list, { key, name, color: TYPE_PALETTE[list.length % TYPE_PALETTE.length] }]);
-  addingType = false; setType(key); snack(`اتضاف نوع «${name}» للمؤسسة كلها`);
+  const list = store.typeList(fScope), key = "t-" + uid().slice(0, 8);
+  store.saveTypes([...list, { key, name, color: TYPE_PALETTE[list.length % TYPE_PALETTE.length] }], fScope);
+  addingType = false; setType(key); snack(fScope === "private" ? `اتضاف «${name}» لأنواعك الخاصة` : `اتضاف نوع «${name}» للمؤسسة كلها`);
 }
 $("fType").onclick = e => {
   const b = e.target.closest("[data-ftype]"); if (b) return setType(b.dataset.ftype);
@@ -553,6 +557,8 @@ let fScope = "private";
 $("fScopeWrap").addEventListener("click", e => {
   const b = e.target.closest("[data-fscope]"); if (!b) return;
   fScope = b.dataset.fscope;
+  if (!typeKeys(fScope).includes(fType)) fType = typeKeys(fScope)[0];
+  drawTypePick();
   $("fScopeWrap").querySelectorAll("[data-fscope]").forEach(x => x.setAttribute("aria-pressed", x === b));
   $("fPeopleGrp").hidden = fScope === "private"; $("saveInvite").hidden = fScope === "private"; $("privNote").hidden = fScope !== "private";
   $("dTitle").textContent = fScope === "private" ? "ميعاد خاص بيك" : "ميعاد للمؤسسة";
@@ -560,7 +566,7 @@ $("fScopeWrap").addEventListener("click", e => {
 function openEditor(id, preset = {}) {
   const e = id ? store.get(id) : null;
   edId = e?.id || null;
-  const v = e || { title: preset.title || "", details: "", room: "", count: null, date: preset.date || ui.focus, type: preset.type || TYPE_KEYS[0], start: preset.start === undefined ? 9 : preset.start, end: preset.end ?? ((preset.start ?? 9) + 1), attendees: preset.attendees || [] };
+  const v = e || { title: preset.title || "", details: "", room: "", count: null, date: preset.date || ui.focus, type: typeKeys(fScope).includes(preset.type) ? preset.type : typeKeys(fScope)[0], start: preset.start === undefined ? 9 : preset.start, end: preset.end ?? ((preset.start ?? 9) + 1), attendees: preset.attendees || [] };
   if (e && !store.canEdit(e)) { openDetails(e.id); return; }
   fScope = e ? e.scope : (preset.scope || newScope());
   $("dTitle").textContent = e ? "تعديل الميعاد" : fScope === "private" ? "ميعاد خاص بيك" : "ميعاد للمؤسسة";
@@ -785,34 +791,47 @@ $("gPull").onclick = async () => {
 $("sStart").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${fmtP(h)}</option>`).join("");
 $("sEnd").innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h + 1}">${fmtP(h + 1 === 24 ? 0 : h + 1)}</option>`).join("");
 $("sDays").innerHTML = [6, 0, 1, 2, 3, 4, 5].map(d => `<label><input type="checkbox" value="${d}">${DAY_NAMES[d]}</label>`).join("");
-let tDraft = [];
-function drawTypesEditor() {
-  const used = {}; store.live().forEach(e => used[e.type] = (used[e.type] || 0) + 1);
-  $("sTypes").innerHTML = tDraft.map((t, i) => `<div class="trow"><button type="button" class="sw" data-tcolor="${i}" style="--c:${t.color}" aria-label="غيّر اللون"></button><input data-tname="${i}" value="${esc(t.name)}" aria-label="اسم النوع"><span class="n">${used[t.key] ? ar(used[t.key]) + " ميعاد" : ""}</span><button type="button" class="icon" data-tdel="${i}" aria-label="امسح النوع" ${tDraft.length < 2 ? "disabled" : ""}>✕</button></div>`).join("");
+// Two editors with the same shape: the organisation's list (admins) and my own list (everyone).
+const tEd = { org: { draft: [], list: "sTypes" }, private: { draft: [], list: "sPTypes" } };
+function drawTypesEditor(sc) {
+  const ed = tEd[sc], used = {};
+  store.live().filter(e => (sc === "private") === (e.scope === "private")).forEach(e => used[e.type] = (used[e.type] || 0) + 1);
+  $(ed.list).innerHTML = ed.draft.map((t, i) => `<div class="trow"><button type="button" class="sw" data-tcolor="${i}" style="--c:${t.color}" aria-label="غيّر اللون"></button><input data-tname="${i}" value="${esc(t.name)}" aria-label="اسم النوع"><span class="n">${used[t.key] ? ar(used[t.key]) + " ميعاد" : ""}</span><button type="button" class="icon" data-tdel="${i}" aria-label="امسح النوع" ${ed.draft.length < 2 ? "disabled" : ""}>✕</button></div>`).join("");
 }
-$("sTypes").addEventListener("click", e => {
-  const c = e.target.closest("[data-tcolor]");
-  if (c) { const t = tDraft[+c.dataset.tcolor]; t.color = TYPE_PALETTE[(TYPE_PALETTE.indexOf(t.color) + 1) % TYPE_PALETTE.length]; drawTypesEditor(); }
-  const d = e.target.closest("[data-tdel]"); if (d) { tDraft.splice(+d.dataset.tdel, 1); drawTypesEditor(); }
+["org", "private"].forEach(sc => {
+  const ed = tEd[sc], el = $(ed.list);
+  el.addEventListener("click", e => {
+    const c = e.target.closest("[data-tcolor]");
+    if (c) { const t = ed.draft[+c.dataset.tcolor]; t.color = TYPE_PALETTE[(TYPE_PALETTE.indexOf(t.color) + 1) % TYPE_PALETTE.length]; drawTypesEditor(sc); }
+    const d = e.target.closest("[data-tdel]"); if (d) { ed.draft.splice(+d.dataset.tdel, 1); drawTypesEditor(sc); }
+  });
+  el.addEventListener("input", e => { const n = e.target.closest("[data-tname]"); if (n) ed.draft[+n.dataset.tname].name = n.value; });
+  $(sc === "org" ? "sAddType" : "sAddPType").onclick = () => {
+    ed.draft.push({ key: "t-" + uid().slice(0, 8), name: "", color: TYPE_PALETTE[ed.draft.length % TYPE_PALETTE.length] });
+    drawTypesEditor(sc); el.querySelector(`[data-tname="${ed.draft.length - 1}"]`)?.focus();
+  };
 });
-$("sTypes").addEventListener("input", e => { const n = e.target.closest("[data-tname]"); if (n) tDraft[+n.dataset.tname].name = n.value; });
-$("sAddType").onclick = () => {
-  tDraft.push({ key: "t-" + uid().slice(0, 8), name: "", color: TYPE_PALETTE[tDraft.length % TYPE_PALETTE.length] });
-  drawTypesEditor(); $("sTypes").querySelector(`[data-tname="${tDraft.length - 1}"]`)?.focus();
-};
+function saveTypeEditors() {
+  ["org", "private"].forEach(sc => {
+    if (sc === "org" && !admin()) return;
+    const list = tEd[sc].draft.filter(t => t.name.trim());
+    const cur = store.typeList(sc).map(t => [t.key, t.name, t.color].join("|")).join(",");
+    if (list.length && list.map(t => [t.key, t.name.trim(), t.color].join("|")).join(",") !== cur) store.saveTypes(list, sc);
+  });
+}
 function openSettings(section) {
   const s = S();
-  tDraft = store.typeList().map(t => ({ key: t.key, name: t.name, color: t.color })); drawTypesEditor();
+  ["org", "private"].forEach(sc => { tEd[sc].draft = store.typeList(sc).map(t => ({ key: t.key, name: t.name, color: t.color })); drawTypesEditor(sc); });
   $("sTypesGrp").hidden = !admin();
   drawMembers();
-  if (section === "types") setTimeout(() => $("sTypesGrp").scrollIntoView({ block: "start" }), 50);
+  if (section) setTimeout(() => $(section === "ptypes" ? "sPTypesGrp" : "sTypesGrp").scrollIntoView({ block: "start" }), 50);
   $("sWho").innerHTML = `${avatar(store.me, "lg")}<span><b>${esc(store.me.name || "")}</b><small>${esc(store.me.email)}</small></span><span style="flex:1"></span><button type="button" class="btn" id="switchAcc">غيّر الحساب</button>`;
   $("sName").value = store.me.name || "";
   $("sStart").value = s.startHour; $("sEnd").value = s.endHour; $("sWeek").value = s.weekStartDow; $("sSnap").value = s.snapMinutes; $("sTz").value = s.tz; $("sSend").value = s.sendUpdates;
   $("sDays").querySelectorAll("input").forEach(i => i.checked = s.workDays.includes(+i.value));
   $("themeSeg").querySelectorAll("[data-theme]").forEach(b => b.setAttribute("aria-pressed", b.dataset.theme === s.theme));
   $("sData").textContent = api.online() ? `كل المواعيد والمدعوين متخزنين في شيت جوجل، ونسخة على الجهاز عشان يفتح بسرعة ويشتغل من غير نت. ${store.pending() ? ar(store.pending()) + " تعديل مستني يترفع." : "كله مترفع."}` : "الشيت لسه مش مربوط، فالمواعيد محفوظة على الجهاز ده بس.";
-  $("sSheet").hidden = !SHEET_URL; $("sSheet").href = SHEET_URL || "#";
+  $("sSheet").hidden = !SHEET_URL || !admin(); $("sSheet").href = admin() ? SHEET_URL : "#";
   renderGoogle(); openDrawer("settings");
 }
 $("sClose").onclick = $("sCancel").onclick = () => closeDrawer("settings");
@@ -844,9 +863,7 @@ $("setForm").addEventListener("submit", x => {
     if (email === store.me.email) store.setRole(role);
   });
   store.persist(); if (Object.keys(roleDraft).length) store.emit("people");
-  const types = admin() ? tDraft.filter(t => t.name.trim()) : [];
-  const cur = store.typeList().map(t => [t.key, t.name, t.color].join("|")).join(",");
-  if (types.length && types.map(t => [t.key, t.name.trim(), t.color].join("|")).join(",") !== cur) store.saveTypes(types);
+  saveTypeEditors();
   closeDrawer("settings"); snack("اتحفظت الإعدادات"); render();
 });
 $("settings").addEventListener("click", e => { if (e.target.id === "switchAcc") switchAccount(); });
@@ -859,7 +876,7 @@ $("meBtn").onclick = e => {
   const m = $("meMenu");
   if (!m.hidden) { m.hidden = true; return; }
   m.innerHTML = `<div class="mhead">${avatar(store.me, "lg")}<span><b>${esc(store.me.name || "")}</b><small>${esc(store.me.email)}</small></span></div>
-    <button data-m="settings">الإعدادات</button>${SHEET_URL ? `<button data-m="sheet">افتح الشيت</button>` : ""}${admin() ? `<button data-m="bulk">دعوة جماعية</button>` : ""}<button data-m="switch">غيّر الحساب</button>`;
+    <button data-m="settings">الإعدادات</button>${SHEET_URL && admin() ? `<button data-m="sheet">افتح الشيت</button>` : ""}${admin() ? `<button data-m="bulk">دعوة جماعية</button>` : ""}<button data-m="switch">غيّر الحساب</button>`;
   m.hidden = false;
   const r = e.currentTarget.getBoundingClientRect();
   m.style.top = (r.bottom + 6) + "px"; m.style.left = Math.max(8, r.left) + "px";
@@ -868,7 +885,7 @@ $("meMenu").onclick = e => {
   const a = e.target.closest("[data-m]")?.dataset.m; if (!a) return;
   $("meMenu").hidden = true;
   if (a === "settings") openSettings();
-  if (a === "sheet") open(SHEET_URL, "_blank", "noopener");
+  if (a === "sheet" && admin()) open(SHEET_URL, "_blank", "noopener");
   if (a === "bulk") openInvite();
   if (a === "switch") switchAccount();
 };

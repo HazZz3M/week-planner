@@ -23,8 +23,16 @@ export function setTypes(list, all = []) {
   (list && list.length ? list : DEFAULT_TYPES).slice().sort((a, b) => (+a.order || 0) - (+b.order || 0)).forEach(t => { TYPES[t.key] = t.name; TYPE_COLOR[t.key] = t.color || "#64748b"; TYPE_KEYS.push(t.key); });
 }
 setTypes(DEFAULT_TYPES);
-export const typeName = k => TYPES[k] || KNOWN[k]?.name || "من غير نوع";
-export const typeColor = k => TYPE_COLOR[k] || KNOWN[k]?.color || "#94a3b8";
+// Each person's own list for their private events, separate from the organisation's.
+export const P_TYPES = {}, P_COLOR = {}, P_KEYS = [];
+export function setPersonalTypes(list) {
+  Object.keys(P_TYPES).forEach(k => delete P_TYPES[k]); Object.keys(P_COLOR).forEach(k => delete P_COLOR[k]); P_KEYS.length = 0;
+  (list && list.length ? list : DEFAULT_TYPES).slice().sort((a, b) => (+a.order || 0) - (+b.order || 0)).forEach(t => { P_TYPES[t.key] = t.name; P_COLOR[t.key] = t.color || "#64748b"; P_KEYS.push(t.key); });
+}
+setPersonalTypes(DEFAULT_TYPES);
+export const typeKeys = scope => scope === "private" ? P_KEYS : TYPE_KEYS;
+export const typeName = (k, scope) => (scope === "private" ? P_TYPES[k] : TYPES[k]) || TYPES[k] || P_TYPES[k] || KNOWN[k]?.name || "من غير نوع";
+export const typeColor = (k, scope) => (scope === "private" ? P_COLOR[k] : TYPE_COLOR[k]) || TYPE_COLOR[k] || P_COLOR[k] || KNOWN[k]?.color || "#94a3b8";
 
 /* ---------- hours (stored as decimal hours, e.g. 9.5 = 9:30) ---------- */
 const split = h => { let H = Math.floor(h), M = Math.round((h - H) * 60); if (M === 60) { H++; M = 0; } return [H, M]; };

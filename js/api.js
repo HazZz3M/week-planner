@@ -1,9 +1,9 @@
 // Talks to the Apps Script web app that stores everything in the Google Sheet.
 // Changes are written locally first, queued, and pushed in the background; other people's
 // changes are pulled every PULL_EVERY ms and whenever the tab comes back into view.
-import { API_URL, PULL_EVERY } from "./config.js?v=202612071213";
-import { store } from "./store.js?v=202612071213";
-import { hm, parseHM } from "./util.js?v=202612071213";
+import { API_URL, PULL_EVERY } from "./config.js?v=202612071221";
+import { store } from "./store.js?v=202612071221";
+import { hm, parseHM } from "./util.js?v=202612071221";
 
 export const online = () => !!API_URL;
 let status = API_URL ? "idle" : "local";   // local | idle | saving | saved | offline | error

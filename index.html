@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=202612071213">
+<link rel="stylesheet" href="css/style.css?v=202612071221">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -227,8 +227,13 @@
         <label class="fld">المنطقة الزمنية<input id="sTz" list="tzs" dir="ltr"></label>
         <datalist id="tzs"><option value="Africa/Cairo"><option value="Asia/Riyadh"><option value="Asia/Dubai"><option value="Europe/London"><option value="UTC"></datalist>
       </div>
+      <div class="grp" id="sPTypesGrp">
+        <span class="lbl">أنواع مواعيدي الخاصة <span class="mute">· بتظهرلك انت بس في «جدولي»</span></span>
+        <div class="tlist" id="sPTypes"></div>
+        <button type="button" class="chip-btn" id="sAddPType" style="justify-self:start">+ نوع جديد</button>
+      </div>
       <div class="grp" id="sTypesGrp">
-        <span class="lbl">أنواع المواعيد <span class="mute">· للمؤسسة كلها</span></span>
+        <span class="lbl">أنواع مواعيد المؤسسة <span class="mute">· للكل، والأدمن بس اللي يعدّلها</span></span>
         <div class="tlist" id="sTypes"></div>
         <button type="button" class="chip-btn" id="sAddType" style="justify-self:start">+ نوع جديد</button>
         <p class="mute" style="font-size:12px;margin:0">دوس على الدايرة عشان تغيّر اللون. المواعيد القديمة من نوع اتمسح بتفضل باسمه ولونه.</p>
@@ -268,6 +273,6 @@
 
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=202612071213"></script>
+<script type="module" src="js/app.js?v=202612071221"></script>
 </body>
 </html>
