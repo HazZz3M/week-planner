@@ -1,14 +1,14 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
   isoRange, dow, fromISO, utcToZoned, validTz, TYPES, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js?v=202612071133";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071133";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071133";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071133";
-import * as gcal from "./gcal.js?v=202612071133";
-import * as api from "./api.js?v=202612071133";
-import { createPicker } from "./picker.js?v=202612071133";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071133";
+} from "./util.js?v=202612071151";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071151";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071151";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071151";
+import * as gcal from "./gcal.js?v=202612071151";
+import * as api from "./api.js?v=202612071151";
+import { createPicker } from "./picker.js?v=202612071151";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071151";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
@@ -101,7 +101,16 @@ addEventListener("hashchange", () => { readHash(); render(); });
 
 /* ====================================================================== data for the views */
 const weekDays = () => isoRange(weekStart(ui.focus, S().weekStartDow), 7);
-function scoped() { const all = store.live(); return S().scope === "mine" ? all.filter(e => store.isMine(e)) : all; }
+// Mine = what I added + what I'm invited to; the sub-filter splits the two.
+const ownedByMe = e => e.owner === store.me?.email;
+const invitedMe = e => !ownedByMe(e) && e.attendees.some(a => a.email === store.me?.email);
+const myStatus = e => e.attendees.find(a => a.email === store.me?.email)?.status || "needsAction";
+function scoped() {
+  const all = store.live();
+  if (S().scope !== "mine") return all;
+  const f = S().mineFilter || "all";
+  return all.filter(e => f === "owned" ? ownedByMe(e) : f === "invited" ? invitedMe(e) : ownedByMe(e) || invitedMe(e));
+}
 function matches(e) {
   if (!ui.types.has(e.type)) return false;
   if (ui.people.size && !(ui.people.has(e.owner) || e.attendees.some(a => ui.people.has(a.email)))) return false;
@@ -116,7 +125,7 @@ function buildCtx() {
   const inView = new Set(events.map(e => e.id));
   return {
     s: S(), scope: S().scope, events, base, weekDays: wd, days, focus: ui.focus, today: now.date, nowH: now.h, sel: ui.sel, sub: ui.sub,
-    clashes: findClashes(base), inView: e => inView.has(e.id), nameOf: em => store.nameOf(em), hourH: hourH(),
+    clashes: findClashes(base), inView: e => inView.has(e.id), nameOf: em => store.nameOf(em), hourH: hourH(), me: store.me.email,
   };
 }
 
@@ -153,7 +162,16 @@ function render() {
   // banner
   const b = [];
   if (!api.online()) b.push(`<div class="banner warn"><span>المواعيد دي محفوظة على الجهاز ده بس لحد ما الشيت يتربط.</span></div>`);
-  else if (S().scope === "mine" && !ctx.base.length && store.live().length) b.push(`<div class="banner"><span>مفيش مواعيد ليك لسه. اللي بتعمله أو بتتدعى عليه بيظهر هنا.</span><span class="sp"></span><button class="btn" data-scope-go="org">شوف المؤسسة</button></div>`);
+  if (S().scope === "mine") {
+    const live = store.live(), inWeek = e => wd.includes(e.date), f = S().mineFilter || "all";
+    const n = { owned: live.filter(e => inWeek(e) && ownedByMe(e)).length, invited: live.filter(e => inWeek(e) && invitedMe(e)).length };
+    n.all = n.owned + n.invited;
+    const waiting = live.filter(e => invitedMe(e) && myStatus(e) === "needsAction" && e.date >= ctx.today);
+    const empty = !ctx.events.length ? (f === "owned" ? "مفيش مواعيد انت ضفتها الأسبوع ده." : f === "invited" ? "محدش دعاك على حاجة الأسبوع ده." : "مفيش مواعيد ليك الأسبوع ده.") : "";
+    b.push(`<div class="minebar"><div class="seg sm" role="tablist" aria-label="أنهي مواعيد">${[["all", "كله"], ["owned", "اللي ضفته"], ["invited", "اتدعيت عليه"]].map(([k, t]) => `<button role="tab" data-mine="${k}" aria-selected="${f === k}">${t}<span class="n">${ar(n[k])}</span></button>`).join("")}</div>
+      ${waiting.length ? `<button class="link" data-waiting="${waiting[0].id}">${ar(waiting.length)} ${waiting.length === 1 ? "دعوة مستنية" : "دعوات مستنية"} ردّك</button>` : ""}
+      ${empty ? `<span class="mute">${empty}</span>${f !== "all" ? "" : `<button class="link" data-scope-go="org">شوف المؤسسة</button>`}` : ""}</div>`);
+  }
   $("banner").innerHTML = b.join("");
   writeHash();
 }
@@ -210,7 +228,12 @@ $("side").addEventListener("click", e => {
 });
 $("sideBtn").onclick = () => { $("side").classList.add("open"); showScrim(closeSide); };
 function closeSide() { $("side").classList.remove("open"); hideScrim(); }
-$("banner").addEventListener("click", e => { const b = e.target.closest("[data-scope-go]"); if (b) { store.saveSettings({ scope: b.dataset.scopeGo }); render(); } });
+$("banner").addEventListener("click", e => {
+  const b = e.target.closest("[data-scope-go]"); if (b) { store.saveSettings({ scope: b.dataset.scopeGo }); render(); return; }
+  const m = e.target.closest("[data-mine]"); if (m) { store.saveSettings({ mineFilter: m.dataset.mine }); render(); return; }
+  const w = e.target.closest("[data-waiting]");
+  if (w) { const ev = store.get(w.dataset.waiting); if (!ev) return; ui.focus = ev.date; render(); const el = board.querySelector(`[data-id="${ev.id}"]`); el?.scrollIntoView({ block: "center" }); openDetails(ev.id, el || w); }
+});
 $("sync").onclick = () => { if (api.online()) { api.sync(); snack(api.getStatus().lastError ? "بنحاول تاني…" : "بنجيب آخر التحديثات…", { ms: 1800 }); } else snack("الشيت لسه مش مربوط. المواعيد محفوظة على الجهاز ده."); };
 
 /* ====================================================================== scrim + popover */
@@ -276,10 +299,12 @@ function openDetails(id, anchor, keep = false) {
       ${e.room || e.count != null ? `<div class="pop-row"><span>⌂</span><span>${[esc(e.room), e.count != null && ar(e.count) + " فرد"].filter(Boolean).join("، ")}</span></div>` : ""}
       ${e.details ? `<div class="pop-row"><span>≡</span><span>${esc(e.details)}</span></div>` : ""}
       <div class="pop-row"><span>◆</span><span>${TYPES[e.type]}${e.owner ? `، ضافه ${e.owner === store.me.email ? "انت" : esc(personLabel(owner))}` : ""}</span></div>
+      ${invitedMe(e) ? `<div class="pop-row"><span>✉</span><span>دعاك ${esc(store.nameOf(e.owner) || e.owner)}</span></div>` : ""}
       ${clash.length ? `<div class="pop-row" style="color:var(--clash)"><span>!</span><span>متداخل مع ${clash.map(t => "«" + esc(t) + "»").join(" و")}</span></div>` : ""}
-      ${e.attendees.length ? `<div class="pop-row"><span>☺</span><div class="pop-ppl">${e.attendees.map(a => `<div class="p">${avatar(a, "xs")}<span>${esc(personLabel(a))}</span><small class="${a.status}">${st[a.status] || st.needsAction}</small></div>`).join("")}</div></div>` : ""}
+      ${e.attendees.length ? `<div class="pop-row"><span>☺</span><div class="pop-ppl">${e.attendees.map(x => ({ ...x, name: x.name || store.nameOf(x.email) })).map(a => `<div class="p">${avatar(a, "xs")}<span>${esc(personLabel(a))}</span><small class="${a.status}">${st[a.status] || st.needsAction}</small></div>`).join("")}</div></div>` : ""}
       ${e.gcalId ? `<div class="pop-row"><span>✓</span><span class="mute">على تقويم جوجل${e.gcalOwner && e.gcalOwner !== store.me.email ? " بتاع " + esc(store.nameOf(e.gcalOwner) || e.gcalOwner) : ""}</span></div>` : ""}
     </div>
+    ${invitedMe(e) ? `<div class="reply"><span>ردّك:</span>${[["accepted", "هحضر"], ["tentative", "يمكن"], ["declined", "مش هقدر"]].map(([k, t]) => `<button type="button" class="chip-btn" data-rsvp="${k}" aria-pressed="${myStatus(e) === k}">${t}</button>`).join("")}</div>` : ""}
     <div class="pop-acts">
       <button class="btn pri" data-act="invite">${e.attendees.length ? "المدعوين" : "ادعي ناس"}</button>
       <button class="btn" data-act="edit">تعديل</button>
@@ -289,6 +314,13 @@ function openDetails(id, anchor, keep = false) {
     ${canSend ? "" : `<p class="mute" style="font-size:12px;margin:8px 0 0">الدعوات بتاعته اتبعتت من تقويم ${esc(store.nameOf(e.gcalOwner) || e.gcalOwner)}، فهو اللي يقدر يبعت تحديث من جوجل.</p>`}`, anchor, { kind: "details", id, anchor });
   $("pop").onclick = ev => {
     if (ev.target.closest("[data-close]")) return closePop();
+    const r = ev.target.closest("[data-rsvp]");
+    if (r) {
+      const cur = store.get(id);
+      store.update(id, { attendees: cur.attendees.map(x => x.email === store.me.email ? { ...x, status: r.dataset.rsvp } : x) });
+      snack({ accepted: "اتسجّل إنك هتحضر", tentative: "اتسجّل «يمكن»", declined: "اتسجّل إنك مش هتقدر تحضر" }[r.dataset.rsvp], { action: undoAction });
+      return openDetails(id, popState?.anchor, true);
+    }
     const a = ev.target.closest("[data-act]")?.dataset.act; if (!a) return;
     if (a === "edit") { closePop(); openEditor(id); }
     if (a === "invite") { closePop(); openInvite({ ids: [id], people: e.attendees }); }

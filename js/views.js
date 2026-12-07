@@ -1,5 +1,5 @@
 // Calendar views. Each one renders from the same ctx, so scope, filters and clashes stay in step.
-import { esc, ar, fmt, fmtP, dur, dayName, dateLabel, addDays, weekStart, fromISO, dow, DAY_NAMES, MONTHS, TYPES, personLabel, roomKey, avatar } from "./util.js?v=202612071133";
+import { esc, ar, fmt, fmtP, dur, dayName, dateLabel, addDays, weekStart, fromISO, dow, DAY_NAMES, MONTHS, TYPES, personLabel, roomKey, avatar } from "./util.js?v=202612071151";
 
 export const VIEWS = [
   { id: "week", name: "أسبوع" },
@@ -29,7 +29,10 @@ function avs(e, ctx) {
   if (!ppl.length) return "";
   return `<span class="avs">${ppl.slice(0, 4).map(a => avatar(a)).join("")}${ppl.length > 4 ? `<span class="more">+${ar(ppl.length - 4)}</span>` : ""}</span>`;
 }
-const cls = (e, ctx) => `${e.type}${ctx.clashes.set.has(e.id) ? " clash" : ""}${ctx.sel === e.id ? " sel" : ""}`;
+const cls = (e, ctx) => {
+  const mine = e.owner !== ctx.me && e.attendees.find(a => a.email === ctx.me);
+  return `${e.type}${ctx.clashes.set.has(e.id) ? " clash" : ""}${ctx.sel === e.id ? " sel" : ""}${mine ? ` inv rs-${mine.status || "needsAction"}` : ""}`;
+};
 export const pill = (e, ctx, extra = "") => `<button type="button" class="pill ${cls(e, ctx)}" data-id="${e.id}" ${extra} title="${esc(e.title)} · ${timeTxt(e)}">${e.start != null ? `<span>${fmt(e.start)}</span>` : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span></button>`;
 
 /* ---------------- week & day ---------------- */

@@ -161,6 +161,18 @@ select.sm,.sm{min-height:32px;font-size:13px;padding:0 10px;width:auto;border-ra
 .alert b{color:var(--clash);font-weight:600}
 .alert button{justify-self:start}
 
+/* mine: added by me vs invited */
+.minebar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 16px 0}
+.minebar .seg button{display:inline-flex;gap:6px;align-items:center}
+.minebar .n{font-size:11px;color:var(--mute);background:var(--line2);border-radius:999px;padding:0 6px;min-width:18px;text-align:center}
+.minebar [aria-selected=true] .n{background:var(--accentS);color:var(--accent)}
+.ev.inv,.pill.inv{border-inline-start-style:dashed;background:color-mix(in srgb,var(--c) 8%,var(--surface))}
+.ev.inv.rs-needsAction b::before,.pill.inv.rs-needsAction::before{content:"";display:inline-block;width:7px;height:7px;border-radius:999px;background:var(--warn);margin-inline-end:5px;vertical-align:1px;flex:none}
+.ev.rs-declined,.pill.rs-declined{opacity:.5}
+.ev.rs-declined b{text-decoration:line-through}
+.reply{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px;font-size:14px;color:var(--ink2)}
+.reply [aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:transparent}
+
 /* banner */
 #banner:empty{display:none}
 .banner{margin:12px 16px 0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;background:var(--accentS);border-radius:var(--r2);padding:10px 14px;font-size:14px}
