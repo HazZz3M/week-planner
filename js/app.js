@@ -1,14 +1,14 @@
 import {
   $, esc, ar, fmt, fmtP, hm, parseHM, dur, dayName, dateLabel, monthLabel, rangeLabel, addDays, weekStart, todayISO,
   isoRange, dow, fromISO, utcToZoned, validTz, TYPES, parsePeople, personLabel, roomKey, download, DAY_NAMES, MONTHS, isEmail, avatar, debounce,
-} from "./util.js?v=202612071151";
-import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071151";
-import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071151";
-import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071151";
-import * as gcal from "./gcal.js?v=202612071151";
-import * as api from "./api.js?v=202612071151";
-import { createPicker } from "./picker.js?v=202612071151";
-import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071151";
+} from "./util.js?v=202612071156";
+import { store, findClashes, normalizeEvent, TYPE_KEYS } from "./store.js?v=202612071156";
+import { VIEWS, week, day, month, agenda, insights, mini, upNext, timeTxt, rsvp, TYPE_COLOR } from "./views.js?v=202612071156";
+import { buildICS, parseICS, googleUrl, outlookUrl } from "./ics.js?v=202612071156";
+import * as gcal from "./gcal.js?v=202612071156";
+import * as api from "./api.js?v=202612071156";
+import { createPicker } from "./picker.js?v=202612071156";
+import { API_URL, GOOGLE_CLIENT_ID, SHEET_URL } from "./config.js?v=202612071156";
 
 const S = () => store.settings;
 const G = () => ({ ...S(), clientId: GOOGLE_CLIENT_ID });
@@ -544,7 +544,9 @@ function openInvite({ ids = [], people = [] } = {}) {
   iSel = new Set(ids.length ? ids : invitePool().map(e => e.id));
   $("iTitle").textContent = ids.length === 1 ? `ادعي ناس على «${first.title}»` : "دعوة جماعية";
   $("iErr").textContent = "";
-  const g = $("iWays").querySelector('[value="google"]'); g.checked = true;
+  $("iWays").querySelector(api.online() ? '[value="planner"]' : '[value="google"]').checked = true;
+  $("iWays").querySelector('[value="planner"]').closest("label").hidden = !api.online();
+  $("iNote").value = "";
   openDrawer("invite"); renderInvite();
   setTimeout(() => iPicker.focus(), 40);
 }
@@ -563,7 +565,8 @@ function renderInvite() {
   $("iList").innerHTML = html || `<p class="pk-empty">مفيش مواعيد في الفترة دي.</p>`;
   $("iCount").textContent = `${ar(iSel.size)} من ${ar(list.length)}`;
   const way = $("iWays").querySelector("input:checked").value, n = iSel.size * ppl.length;
-  $("iGo").textContent = { google: n ? `ابعت ${ar(n)} دعوة` : "ابعت", mail: "افتح الإيميل", ics: "نزّل الملف", add: "ضيفهم" }[way];
+  $("iGo").textContent = { planner: ppl.length ? `ابعت الإيميل لـ ${ar(ppl.length)}` : "ابعت", google: n ? `ابعت ${ar(n)} دعوة` : "ابعت", mail: "افتح الإيميل", ics: "نزّل الملف", add: "ضيفهم" }[way];
+  $("iNoteWrap").hidden = way !== "planner";
   $("iGo").disabled = !iSel.size || !ppl.length;
 }
 $("iList").addEventListener("change", e => { const c = e.target.closest("[data-iid]"); if (!c) return; c.checked ? iSel.add(c.dataset.iid) : iSel.delete(c.dataset.iid); renderInvite(); });
@@ -591,6 +594,19 @@ $("invForm").addEventListener("submit", async x => {
   const who = ppl.length === 1 ? personLabel(ppl[0]) : `${ar(ppl.length)} أشخاص`;
 
   if (way === "add") { closeDrawer("invite"); return snack(`اتضاف ${who} على ${ar(list.length)} ميعاد`, { action: undoAction }); }
+  if (way === "planner") {
+    $("iGo").disabled = true; $("iErr").innerHTML = `<span class="mute">بنبعت الإيميلات…</span>`;
+    try {
+      const r = await api.sendInvites(fresh.map(e => e.id), ppl, $("iNote").value.trim());
+      if (r.failed?.length) { $("iErr").textContent = `اتبعت لـ ${ar(r.sent.length)}، ومتبعتش لـ: ${r.failed.join("، ")}`; $("iGo").disabled = false; return; }
+      closeDrawer("invite");
+      return snack(`اتبعتت الدعوة لـ ${who}. ردودهم هتظهر على المواعيد أول ما يدوسوا.`, { ms: 6000 });
+    } catch (err) {
+      $("iGo").disabled = false;
+      $("iErr").textContent = { mail_quota: "خلصت حصة الإيميلات النهارده (جوجل بتسمح بعدد محدود في اليوم). جرّب بكره أو ابعت من تقويم جوجل.", events_not_saved_yet: "المواعيد لسه بتتحفظ في الشيت، استنى ثانية وجرّب تاني." }[err.code] || ("مقدرناش نبعت: " + err.message + ". الناس اتضافوا على المواعيد، وتقدر تجرب تاني.");
+      return;
+    }
+  }
   if (way === "ics") {
     const org = S().organizer || store.me.email;
     download(`invites-${fresh[0].date}.ics`, buildICS(fresh, { tz: S().tz, organizer: org, method: "REQUEST", name: "دعوات" }), "text/calendar;charset=utf-8");

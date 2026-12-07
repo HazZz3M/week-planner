@@ -1,9 +1,9 @@
 // Talks to the Apps Script web app that stores everything in the Google Sheet.
 // Changes are written locally first, queued, and pushed in the background; other people's
 // changes are pulled every PULL_EVERY ms and whenever the tab comes back into view.
-import { API_URL, PULL_EVERY } from "./config.js?v=202612071151";
-import { store } from "./store.js?v=202612071151";
-import { hm, parseHM } from "./util.js?v=202612071151";
+import { API_URL, PULL_EVERY } from "./config.js?v=202612071156";
+import { store } from "./store.js?v=202612071156";
+import { hm, parseHM } from "./util.js?v=202612071156";
 
 export const online = () => !!API_URL;
 let status = API_URL ? "idle" : "local";   // local | idle | saving | saved | offline | error
@@ -95,4 +95,13 @@ export function start() {
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") sync(); });
   addEventListener("online", sync);
   sync();
+}
+
+/** Ask the Sheet to e-mail the invitation (designed e-mail with reply buttons). Pushes pending edits first. */
+export async function sendInvites(eventIds, people, note = "") {
+  if (!API_URL) throw new Error("الشيت مش متوصل");
+  await sync();
+  if (Object.keys(store.outbox.events).some(id => eventIds.includes(id))) { await new Promise(r => setTimeout(r, 400)); await sync(); }
+  const j = await call("invite", { eventIds, people: people.map(p => ({ email: p.email, name: p.name || "" })), note });
+  return j;
 }

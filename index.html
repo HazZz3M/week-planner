@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Readex+Pro:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=202612071151">
+<link rel="stylesheet" href="css/style.css?v=202612071156">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='28' height='27' rx='7' fill='%23172033'/%3E%3Crect x='7' y='10' width='9' height='6' rx='2' fill='%23a99cf6'/%3E%3Crect x='16' y='18' width='9' height='6' rx='2' fill='%2367c6e8'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -170,12 +170,14 @@
       <div class="grp">
         <span class="lbl">ابعتها إزاي</span>
         <div class="ways" id="iWays">
-          <label><input type="radio" name="way" value="google" checked><span><b>من تقويم جوجل</b><small>كل مدعو يوصله إيميل دعوة فيه موافق / معتذر، وبنشوف ردّه هنا.</small></span></label>
+          <label><input type="radio" name="way" value="planner" checked><span><b>إيميل دعوة بزراير رد</b><small>إيميل متصمم فيه «هحضر / يمكن / مش هقدر» تحت كل ميعاد. ردّهم بيوصل هنا على طول.</small></span></label>
+          <label><input type="radio" name="way" value="google"><span><b>من تقويم جوجل</b><small>كل مدعو يوصله إيميل دعوة فيه موافق / معتذر، وبنشوف ردّه هنا.</small></span></label>
           <label><input type="radio" name="way" value="mail"><span><b>إيميل واحد</b><small>رسالة فيها كل المواعيد ولينك لكل ميعاد يضيفه لتقويمه.</small></span></label>
           <label><input type="radio" name="way" value="ics"><span><b>ملف .ics</b><small>ملف واحد تبعته كمرفق في أي مكان.</small></span></label>
           <label><input type="radio" name="way" value="add"><span><b>ضيفهم من غير ما تبعت</b><small>يظهروا على المواعيد ويبانوا في جدولهم هنا.</small></span></label>
         </div>
       </div>
+      <label class="fld" id="iNoteWrap">رسالة قصيرة في الإيميل (اختياري)<textarea id="iNote" rows="2" placeholder="مثلاً: يا ريت تأكدوا الحضور قبل الخميس"></textarea></label>
       <p class="err" id="iErr" role="alert"></p>
     </div>
     <footer class="d-foot">
@@ -245,6 +247,6 @@
 
 <div class="snack" id="snack" role="status" aria-live="polite"></div>
 
-<script type="module" src="js/app.js?v=202612071151"></script>
+<script type="module" src="js/app.js?v=202612071156"></script>
 </body>
 </html>

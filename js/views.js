@@ -1,5 +1,5 @@
 // Calendar views. Each one renders from the same ctx, so scope, filters and clashes stay in step.
-import { esc, ar, fmt, fmtP, dur, dayName, dateLabel, addDays, weekStart, fromISO, dow, DAY_NAMES, MONTHS, TYPES, personLabel, roomKey, avatar } from "./util.js?v=202612071151";
+import { esc, ar, fmt, fmtP, dur, dayName, dateLabel, addDays, weekStart, fromISO, dow, DAY_NAMES, MONTHS, TYPES, personLabel, roomKey, avatar } from "./util.js?v=202612071156";
 
 export const VIEWS = [
   { id: "week", name: "أسبوع" },

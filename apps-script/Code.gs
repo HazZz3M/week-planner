@@ -62,7 +62,9 @@ function setup() {
 
 /* ------------------------------------------------------------------ http */
 
-function doGet() {
+function doGet(e) {
+  const q = (e && e.parameter) || {};
+  if (q.rsvp) return rsvpPage(q);
   return out({ ok: true, app: 'week-planner', serverTime: Date.now() });
 }
 
@@ -83,6 +85,7 @@ function doPost(e) {
       case 'hello':    return out(hello(email, req));
       case 'pull':     return out(pull(email, +req.since || 0));
       case 'push':     return out(push(email, req));
+      case 'invite':   return out(invite(email, req));
       default:         return out({ ok: false, error: 'unknown_action' });
     }
   } catch (err) {
@@ -233,3 +236,192 @@ function log(email, action, ref, detail) {
   const sh = book().getSheetByName('Log');
   sh.appendRow([new Date().toISOString(), email, action, ref, String(detail || '').slice(0, 300)]);
 }
+
+
+/* ------------------------------------------------------------------ e-mail invitations */
+// One e-mail per person, one card per event, three reply buttons on each card.
+// A button opens rsvpPage(); the page's own script records the reply, so link scanners
+// that only fetch the URL never answer for anyone.
+
+const APP_URL = 'https://hazzz3m.github.io/week-planner/';
+const DAYS_AR = ['الأحد', 'الاتنين', 'التلات', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const TYPE_AR = { mentoring: 'منتورينج', training: 'تدريب', planning: 'تخطيط', meeting: 'اجتماع' };
+const TYPE_COLOR = { mentoring: '#6e56cf', training: '#0284c7', planning: '#64748b', meeting: '#d97706' };
+const REPLY = { accepted: 'هحضر', tentative: 'يمكن', declined: 'مش هقدر' };
+
+/** Run once from the editor so Google asks for the "send e-mail as you" permission. */
+function authorizeMail() { Logger.log('Remaining e-mails today: ' + MailApp.getRemainingDailyQuota()); }
+
+function secret() {
+  const p = PropertiesService.getScriptProperties();
+  let s = p.getProperty('RSVP_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); p.setProperty('RSVP_SECRET', s); }
+  return s;
+}
+function sign(id, email) {
+  const raw = Utilities.computeHmacSha256Signature(id + '|' + email, secret());
+  return Utilities.base64EncodeWebSafe(raw).replace(/=+$/, '').slice(0, 24);
+}
+// The public /exec address (Workspace accounts can report a sign-in-only /a/macros/... address otherwise).
+const SERVICE_URL = 'https://script.google.com/macros/s/AKfycbz8SqKjKKWz-on2a11-cCteozbc18-7cYIXm1E2v2kgvlDPOe1dddC_CTPQzkm2MLYgYA/exec';
+function serviceUrl() { return SERVICE_URL || ScriptApp.getService().getUrl(); }
+function rsvpLink(id, email, status) {
+  return serviceUrl() + '?rsvp=' + status + '&e=' + encodeURIComponent(id) + '&p=' + encodeURIComponent(email) + '&t=' + sign(id, email);
+}
+
+const arNum = n => String(n).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+function whenText(ev) {
+  const d = new Date(ev.date + 'T00:00:00Z');
+  const day = DAYS_AR[d.getUTCDay()] + ' ' + arNum(d.getUTCDate()) + ' ' + MONTHS_AR[d.getUTCMonth()];
+  if (!ev.start) return { day: day, time: 'الوقت هيتحدد قريب' };
+  const t = hm => { const p = String(hm).split(':'); let h = +p[0]; const m = +p[1]; const ap = h < 12 ? 'ص' : 'م'; h = h % 12 || 12; return arNum(h) + (m ? ':' + arNum(('0' + m).slice(-2)) : '') + ' ' + ap; };
+  return { day: day, time: 'من ' + t(ev.start) + ' لـ ' + t(ev.end) };
+}
+function gcalLink(ev) {
+  const z = s => s.replace(/[-:]/g, '');
+  const next = new Date(Date.parse(ev.date + 'T00:00:00Z') + 864e5).toISOString().slice(0, 10);
+  const dates = ev.start ? z(ev.date) + 'T' + z(ev.start) + '00/' + z(ev.date) + 'T' + z(ev.end) + '00' : z(ev.date) + '/' + z(next);
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&ctz=Africa/Cairo&text=' + encodeURIComponent(ev.title) +
+    '&dates=' + dates + (ev.room ? '&location=' + encodeURIComponent(ev.room) : '') + (ev.details ? '&details=' + encodeURIComponent(ev.details) : '');
+}
+const h = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function invite(email, req) {
+  const ids = Array.isArray(req.eventIds) ? req.eventIds : [];
+  const people = (Array.isArray(req.people) ? req.people : []).map(p => ({ email: String(p.email || '').trim().toLowerCase(), name: String(p.name || '') })).filter(p => /@/.test(p.email));
+  if (!ids.length || !people.length) return { ok: false, error: 'nothing_to_send' };
+  const events = readTab('Events').rows.filter(r => ids.indexOf(r.id) >= 0 && !r.deleted)
+    .sort((a, b) => (a.date + (a.start || '99')).localeCompare(b.date + (b.start || '99')));
+  if (!events.length) return { ok: false, error: 'events_not_saved_yet' };
+  const left = MailApp.getRemainingDailyQuota();
+  if (left < people.length) return { ok: false, error: 'mail_quota', left: left };
+  const me = readTab('Members').rows.find(r => r.email === email);
+  const from = (me && me.name) || email.split('@')[0];
+  const note = String(req.note || '').slice(0, 600);
+  const sent = [], failed = [];
+  people.forEach(p => {
+    const mine = events.filter(ev => (ev.attendees || []).some(a => a.email === p.email));
+    if (!mine.length) return;
+    const subject = mine.length === 1 ? 'دعوة: ' + mine[0].title + ' — ' + whenText(mine[0]).day : 'دعوة من ' + from + ': ' + arNum(mine.length) + ' مواعيد';
+    try {
+      MailApp.sendEmail({ to: p.email, subject: subject, htmlBody: inviteHtml(p, mine, from, note), body: inviteText(p, mine, from, note), name: from + ' · مخطط الأسبوع', replyTo: email });
+      sent.push(p.email);
+    } catch (err) { failed.push(p.email + ': ' + err.message); }
+  });
+  log(email, 'invite', ids.length + ' events', sent.join(', '));
+  return { ok: true, sent: sent, failed: failed, left: MailApp.getRemainingDailyQuota() };
+}
+
+function inviteText(p, events, from, note) {
+  return ['أهلاً ' + (p.name || '') + '،', '', from + ' بيدعوك على:', note ? '\n' + note + '\n' : '']
+    .concat(events.map(ev => { const w = whenText(ev); return '• ' + ev.title + ' — ' + w.day + '، ' + w.time + (ev.room ? '، ' + ev.room : '') + '\n  هحضر: ' + rsvpLink(ev.id, p.email, 'accepted') + '\n  مش هقدر: ' + rsvpLink(ev.id, p.email, 'declined'); }))
+    .join('\n');
+}
+
+function inviteHtml(p, events, from, note) {
+  const btn = (href, label, bg, fg, border) =>
+    '<a href="' + h(href) + '" style="display:inline-block;padding:11px 20px;margin:4px 0 4px 8px;border-radius:10px;background:' + bg + ';color:' + fg + ';border:1.5px solid ' + border + ';font-weight:bold;font-size:15px;text-decoration:none;font-family:Tahoma,Arial,sans-serif">' + label + '</a>';
+  const cards = events.map(ev => {
+    const w = whenText(ev), c = TYPE_COLOR[ev.type] || '#172033';
+    const rows = [['📅', w.day], ['🕘', w.time], ev.room ? ['📍', ev.room] : null, ev.details ? ['📝', ev.details] : null].filter(Boolean)
+      .map(r => '<tr><td style="padding:3px 0 3px 10px;width:22px;font-size:15px;vertical-align:top">' + r[0] + '</td><td style="padding:3px 0;font-size:15px;color:#3b4559">' + h(r[1]) + '</td></tr>').join('');
+    return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;background:#ffffff;border-radius:14px;border:1px solid #e2e6ee;border-right:5px solid ' + c + '">' +
+      '<tr><td style="padding:18px 20px 6px"><span style="display:inline-block;font-size:12px;color:' + c + ';background:' + c + '1a;border-radius:999px;padding:2px 10px;font-weight:bold">' + h(TYPE_AR[ev.type] || '') + '</span>' +
+      '<div style="font-size:20px;font-weight:bold;color:#172033;margin:8px 0 6px;line-height:1.4">' + h(ev.title) + '</div>' +
+      '<table role="presentation" cellpadding="0" cellspacing="0">' + rows + '</table></td></tr>' +
+      '<tr><td style="padding:10px 20px 6px">' +
+        btn(rsvpLink(ev.id, p.email, 'accepted'), '✓ هحضر', '#15803d', '#ffffff', '#15803d') +
+        btn(rsvpLink(ev.id, p.email, 'tentative'), 'يمكن', '#ffffff', '#b45309', '#f2c48d') +
+        btn(rsvpLink(ev.id, p.email, 'declined'), '✕ مش هقدر', '#ffffff', '#c2353a', '#f1b3b5') +
+      '</td></tr>' +
+      '<tr><td style="padding:0 20px 16px"><a href="' + h(gcalLink(ev)) + '" style="font-size:13px;color:#0f766e;text-decoration:none">+ ضيفه لتقويم جوجل</a></td></tr></table>';
+  }).join('');
+  return '<!doctype html><html lang="ar" dir="rtl"><body style="margin:0;background:#f4f6fa">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6fa;direction:rtl"><tr><td align="center" style="padding:24px 12px">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;font-family:Tahoma,Arial,sans-serif;text-align:right;direction:rtl">' +
+    '<tr><td style="background:#172033;border-radius:16px 16px 0 0;padding:22px 24px">' +
+      '<div style="font-size:13px;color:#a9b4c8">مخطط الأسبوع</div>' +
+      '<div style="font-size:22px;color:#ffffff;font-weight:bold;margin-top:4px">' + h(from) + ' بيدعوك' + (events.length > 1 ? ' على ' + arNum(events.length) + ' مواعيد' : '') + '</div></td></tr>' +
+    '<tr><td style="background:#eef1f6;padding:20px 16px 4px;border-radius:0 0 16px 16px">' +
+      '<p style="margin:0 4px 14px;font-size:15px;color:#3b4559">أهلاً' + (p.name ? ' ' + h(p.name) : '') + '، دوس على ردّك تحت كل ميعاد، وهيوصل لـ ' + h(from) + ' على طول.</p>' +
+      (note ? '<div style="margin:0 4px 16px;padding:12px 14px;background:#ffffff;border-radius:10px;font-size:15px;color:#172033;line-height:1.7">' + h(note).replace(/\n/g, '<br>') + '</div>' : '') +
+      cards +
+      '<p style="margin:6px 4px 16px;font-size:12px;color:#69748a;line-height:1.7">تقدر تغيّر ردّك في أي وقت من نفس الزراير. ولو عندك سؤال، رد على الإيميل ده وهيوصل لـ ' + h(from) + '.</p>' +
+    '</td></tr></table></td></tr></table></body></html>';
+}
+
+/** The page a reply button opens. The reply itself is recorded by saveRsvp(), called from the page. */
+function rsvpPage(q) {
+  const t = HtmlService.createTemplate(RSVP_HTML);
+  const ok = q.e && q.p && q.t === sign(q.e, String(q.p).toLowerCase()) && REPLY[q.rsvp];
+  let ev = null;
+  if (ok) ev = readTab('Events').rows.find(r => r.id === q.e && !r.deleted) || null;
+  t.data = JSON.stringify({ ok: !!(ok && ev), e: q.e, p: q.p, t: q.t, status: q.rsvp,
+    title: ev ? ev.title : '', when: ev ? whenText(ev) : null, room: ev ? ev.room : '', from: ev ? ((readTab('Members').rows.find(r => r.email === ev.owner) || {}).name || ev.owner) : '',
+    links: ok ? { accepted: rsvpLink(q.e, String(q.p).toLowerCase(), 'accepted'), tentative: rsvpLink(q.e, String(q.p).toLowerCase(), 'tentative'), declined: rsvpLink(q.e, String(q.p).toLowerCase(), 'declined') } : {},
+    gcal: ev ? gcalLink(ev) : '', app: APP_URL });
+  return t.evaluate().setTitle('ردّك على الدعوة').addMetaTag('viewport', 'width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function saveRsvp(id, email, token, status) {
+  email = String(email || '').toLowerCase();
+  if (token !== sign(id, email) || !REPLY[status]) throw new Error('اللينك ده مش صالح');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cur = readTab('Events');
+    const ev = cur.rows.find(r => r.id === id && !r.deleted);
+    if (!ev) throw new Error('الميعاد ده اتلغى أو اتمسح');
+    const list = ev.attendees || [];
+    const i = list.findIndex(a => a.email === email);
+    if (i < 0) throw new Error('انت مش على قايمة المدعوين للميعاد ده');
+    if (list[i].status === status) return { same: true };
+    list[i].status = status;
+    const now = Date.now();
+    const row = Object.assign({}, ev, { attendees: list, updatedAt: now, updatedBy: email });
+    row.who = list.map(a => (a.name ? a.name + ' <' + a.email + '>' : a.email) + statusMark(a.status)).join(', ');
+    writeRows('Events', [row], now, cur);
+    log(email, 'rsvp', id, status + ' · ' + ev.title);
+    return { same: false };
+  } finally { lock.releaseLock(); }
+}
+
+const RSVP_HTML = `<!doctype html><html lang="ar" dir="rtl"><head><base target="_top"><meta charset="utf-8">
+<style>
+body{margin:0;background:#f4f6fa;font-family:Tahoma,Arial,sans-serif;color:#172033;display:grid;place-items:center;min-height:100vh;padding:16px;box-sizing:border-box}
+.card{background:#fff;border-radius:18px;max-width:440px;width:100%;box-shadow:0 10px 30px -10px rgba(16,24,40,.25);overflow:hidden}
+.top{background:#172033;color:#fff;padding:22px 24px}.top small{color:#a9b4c8}
+.top h1{margin:6px 0 0;font-size:21px;line-height:1.4}
+.body{padding:20px 24px 24px}
+.state{font-size:18px;font-weight:bold;margin:0 0 12px;display:flex;gap:10px;align-items:center}
+.dot{width:12px;height:12px;border-radius:99px;background:#94a3b8;flex:none}
+.accepted .dot{background:#15803d}.tentative .dot{background:#d97706}.declined .dot{background:#c2353a}
+.row{color:#3b4559;margin:4px 0;font-size:15px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.btns a{flex:1;text-align:center;padding:11px 8px;border-radius:10px;text-decoration:none;font-weight:bold;border:1.5px solid #e2e6ee;color:#3b4559;font-size:14px}
+.btns a.on{background:#172033;color:#fff;border-color:#172033}
+.links{margin-top:16px;font-size:13px;display:flex;gap:16px}.links a{color:#0f766e;text-decoration:none}
+.err{color:#c2353a}
+</style></head><body><div class="card" id="c"></div>
+<script>
+var D = <?!= data ?>;
+var L = {accepted:'هحضر',tentative:'يمكن',declined:'مش هقدر'};
+var MSG = {accepted:'تمام، سجّلنا إنك هتحضر',tentative:'سجّلنا إنك يمكن تحضر',declined:'سجّلنا إنك مش هتقدر تحضر'};
+function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function draw(state, msg){
+  var c=document.getElementById('c');
+  if(!D.ok){c.innerHTML='<div class="top"><small>مخطط الأسبوع</small><h1>اللينك ده مش شغال</h1></div><div class="body"><p class="row">ممكن يكون الميعاد اتلغى، أو اللينك ناقص. اطلب من اللي دعاك يبعتلك الدعوة تاني.</p></div>';return}
+  c.innerHTML='<div class="top"><small>دعوة من '+esc(D.from)+'</small><h1>'+esc(D.title)+'</h1></div><div class="body '+state+'">'+
+   '<p class="state"><span class="dot"></span><span>'+msg+'</span></p>'+
+   '<p class="row">📅 '+esc(D.when.day)+'</p><p class="row">🕘 '+esc(D.when.time)+'</p>'+(D.room?'<p class="row">📍 '+esc(D.room)+'</p>':'')+
+   '<div class="btns">'+['accepted','tentative','declined'].map(function(k){return '<a class="'+(k===state?'on':'')+'" href="'+D.links[k]+'">'+L[k]+'</a>'}).join('')+'</div>'+
+   '<div class="links"><a href="'+D.gcal+'">+ ضيفه لتقويم جوجل</a><a href="'+D.app+'">افتح المخطط</a></div></div>';
+}
+if(!D.ok) draw('', '');
+else {
+  draw('', 'بنسجّل ردّك…');
+  google.script.run.withSuccessHandler(function(){ draw(D.status, MSG[D.status]); })
+    .withFailureHandler(function(e){ draw('', '<span class="err">'+esc(e.message||e)+'</span>'); })
+    .saveRsvp(D.e, D.p, D.t, D.status);
+}
+</script></body></html>`;
